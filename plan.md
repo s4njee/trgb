@@ -338,7 +338,9 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T2.5 systemd unit
 *Area:* `packaging/trgbd.service`. *Depends:* T2.1
-- [ ] User unit, `Restart=on-failure`, `Nice=10`, `ExecReload=kill -HUP $MAINPID`, wanted by `default.target`.
+- [x] User unit, `Restart=on-failure`, `Nice=10`, `ExecReload=kill -HUP $MAINPID`, wanted by `default.target`.
+
+*All §0.1 checks passed. `systemd-analyze --user verify` accepted the packaged unit with a temporary ExecStart pointing at the built release binary. The live gauge continues separately under the temporary `trgb-live.service`.*
 
 ##### T2.6 Parity and budget sign-off
 *Depends:* T2.1–T2.3
