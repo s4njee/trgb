@@ -334,7 +334,7 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 *Depends:* T2.1
 - [x] At startup and on rediscovery, if an `openrgb` process is running, log a warning that both will fight over the controller.
 
-*All §0.1 checks passed. A procfs fixture verified exact process-name matching without running a second HID writer.*
+*All §0.1 checks passed. A procfs fixture and a live startup with an inert process named `OpenRGB` verified the warning without running a second HID writer.*
 
 ##### T2.5 systemd unit
 *Area:* `packaging/trgbd.service`. *Depends:* T2.1
@@ -342,12 +342,14 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 *All §0.1 checks passed. `systemd-analyze --user verify` accepted the packaged unit with a temporary ExecStart pointing at the built release binary. The live gauge continues separately under the temporary `trgb-live.service`.*
 
-##### T2.6 Parity and budget sign-off
+##### T2.6 Parity and budget sign-off — in progress
 *Depends:* T2.1–T2.3
-- [ ] Run the C prototype and trgbd side by side in dry-run mode against the same Tctl trace (record 2 minutes of `temp1_input` including a load step; feed it through `-n --replay FILE`). Colours match to ±1 per channel.
+- [x] Run the C prototype and trgbd side by side in dry-run mode against the same Tctl trace (record 2 minutes of `temp1_input` including a load step; feed it through `-n --replay FILE`). Colours match to ±1 per channel.
 - [ ] Measure over 10 minutes idle and 10 minutes under load: CPU (`/proc/PID/stat` utime+stime), RSS, writes/s. Record the numbers here. Meet §5.
 - [ ] Check by eye that a write doesn't flicker the LEDs. If it does, note it, and try writing only when the colour changes by ≥ 2 per channel.
 - [ ] ADR-0003 status → Accepted; delete `prototype/` from the default install path (keep the folder in git).
+
+*The [1200-sample physical trace](docs/verification/ms-7d78-120s.trace) covered 74.375–87.375 °C with a four-worker CPU load step. Both programs matched exactly on all RGB channels and effects. A separate 22-sample synthetic overheat trace matched through static → flashing → static. Reproduce parity with `python3 -I scripts/verify_daemon.py compare docs/verification/ms-7d78-120s.trace` after building both binaries.*
 
 ### M3 — GUI shell
 

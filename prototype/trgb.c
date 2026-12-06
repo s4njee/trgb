@@ -10,6 +10,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <getopt.h>
+#include <limits.h>
 #include <linux/hidraw.h>
 #include <math.h>
 #include <signal.h>
@@ -153,19 +155,107 @@ static void temp_to_rgb(double t, uint8_t *R, uint8_t *G) {
     else           { *G = 255; *R = (uint8_t)lround(255 * (120 - hue) / 60); }
 }
 
+struct gauge_state { double smooth, hot_since; int flashing; };
+
+static int gauge_step(struct gauge_state *state, double t, double now, double dt,
+                      int has_sample, uint8_t *R, uint8_t *G) {
+    if (has_sample) {
+        double tau = t > state->smooth ? cfg.rise_tau : cfg.fall_tau;
+        if (tau == 0) state->smooth = t;
+        else state->smooth += (t - state->smooth) * (1 - exp(-dt / tau));
+    }
+
+    if (state->smooth >= cfg.flash) {
+        if (state->hot_since < 0) state->hot_since = now;
+        if (now - state->hot_since >= cfg.flash_hold) state->flashing = 1;
+    } else {
+        state->hot_since = -1;
+        if (state->smooth < cfg.flash_clear) state->flashing = 0;
+    }
+
+    if (state->flashing) {
+        *R = 255; *G = 0;
+        return EFFECT_FLASHING;
+    }
+    temp_to_rgb(state->smooth, R, G);
+    return EFFECT_STATIC;
+}
+
+// Used only by parity checking. Replay the same gauge_step as the live loop,
+// with trace times instead of sleeps and no sysfs or controller access.
+static int replay_trace(const char *path) {
+    FILE *file = fopen(path, "r");
+    if (!file) { perror(path); return 1; }
+    char *line = NULL;
+    size_t size = 0, line_no = 0;
+    long long previous = -1;
+    struct gauge_state state = { .hot_since = -1 };
+    int result = 0;
+    while (getline(&line, &size, file) >= 0) {
+        line_no++;
+        char *at = line + strspn(line, " \t\r\n");
+        if (!*at || *at == '#') continue;
+        char *end;
+        errno = 0;
+        long long first = strtoll(at, &end, 10);
+        if (at == end || errno == ERANGE || (*end && *end != '#' && !strchr(" \t\r\n", *end))) goto invalid;
+        at = end + strspn(end, " \t\r\n");
+        long long ms, mc;
+        if (!*at || *at == '#') {
+            if (previous > LLONG_MAX - cfg.interval_ms) goto invalid;
+            ms = previous < 0 ? 0 : previous + cfg.interval_ms;
+            mc = first;
+        } else {
+            errno = 0;
+            mc = strtoll(at, &end, 10);
+            if (at == end || errno == ERANGE) goto invalid;
+            end += strspn(end, " \t\r\n");
+            if (*end && *end != '#') goto invalid;
+            ms = first;
+        }
+        if (ms <= previous || mc < INT32_MIN || mc > INT32_MAX) goto invalid;
+
+        double sample = mc / 1000.0;
+        double dt = previous < 0 ? 0 : (ms - previous) / 1000.0;
+        if (previous < 0) state.smooth = sample;
+        uint8_t R, G;
+        int effect = gauge_step(&state, sample, ms / 1000.0, dt, 1, &R, &G);
+        printf("%lld %lld smooth %5.1f -> %s #%02X%02X00\n", ms, mc, state.smooth,
+               effect == EFFECT_FLASHING ? "flashing" : "static", R, G);
+        previous = ms;
+        continue;
+
+invalid:
+        fprintf(stderr, "%s:%zu: invalid or nonmonotonic trace row\n", path, line_no);
+        result = 1;
+        break;
+    }
+    if (!result && (ferror(file) || previous < 0)) {
+        fprintf(stderr, "%s: could not read a trace sample\n", path);
+        result = 1;
+    }
+    free(line);
+    fclose(file);
+    return result;
+}
+
 // ---- main ------------------------------------------------------------------
 
 static void usage(void) {
     fprintf(stderr,
         "usage: trgb [-g green] [-r red] [-f flash] [-c flash_clear] [-H hold_s]\n"
-        "            [-i interval_ms] [-u rise_tau_s] [-d fall_tau_s] [-v] [-n]\n"
+        "            [-i interval_ms] [-u rise_tau_s] [-d fall_tau_s] [-v] [-n] [--replay FILE]\n"
         "  -n  dry run: print colours, don't touch the controller\n"
         "  -v  verbose: print every colour change\n");
 }
 
 int main(int argc, char **argv) {
+    const char *replay = NULL;
+    static const struct option long_options[] = {
+        {"replay", required_argument, NULL, 256}, {NULL, 0, NULL, 0},
+    };
     int opt;
-    while ((opt = getopt(argc, argv, "g:r:f:c:H:i:u:d:vnh")) != -1) {
+    while ((opt = getopt_long(argc, argv, "g:r:f:c:H:i:u:d:vnh", long_options, NULL)) != -1) {
         switch (opt) {
         case 'g': cfg.green = atof(optarg); break;
         case 'r': cfg.red = atof(optarg); break;
@@ -177,10 +267,12 @@ int main(int argc, char **argv) {
         case 'd': cfg.fall_tau = atof(optarg); break;
         case 'v': cfg.verbose = 1; break;
         case 'n': cfg.dry_run = 1; cfg.verbose = 1; break;
+        case 256: replay = optarg; break;
         default: usage(); return opt == 'h' ? 0 : 2;
         }
     }
     if (cfg.red <= cfg.green || cfg.interval_ms < 10) { usage(); return 2; }
+    if (replay) return replay_trace(replay);
 
     int tfd = open_tctl();
     if (tfd < 0) { fprintf(stderr, "trgb: k10temp sensor not found\n"); return 1; }
@@ -202,12 +294,12 @@ int main(int argc, char **argv) {
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGHUP, &sa, NULL);
 
-    double t, smooth;
+    double t;
     if (read_temp(tfd, &t) < 0) { fprintf(stderr, "trgb: cannot read Tctl\n"); return 1; }
-    smooth = t;
+    struct gauge_state state = { .smooth = t, .hot_since = -1 };
 
-    double last = now_s(), hot_since = -1, last_reopen = 0;
-    int flashing = 0, last_effect = -1;
+    double last = now_s(), last_reopen = 0;
+    int last_effect = -1;
     uint8_t lastR = 0, lastG = 0;
     struct timespec tick = { cfg.interval_ms / 1000, (cfg.interval_ms % 1000) * 1000000L };
 
@@ -215,28 +307,14 @@ int main(int argc, char **argv) {
         double now = now_s(), dt = now - last;
         last = now;
 
-        if (read_temp(tfd, &t) == 0) {
-            // Asymmetric EMA: react quickly to heating, settle slowly on cooling.
-            double tau = t > smooth ? cfg.rise_tau : cfg.fall_tau;
-            smooth += (t - smooth) * (1 - exp(-dt / tau));
-        }
-
-        if (smooth >= cfg.flash) {
-            if (hot_since < 0) hot_since = now;
-            if (now - hot_since >= cfg.flash_hold) flashing = 1;
-        } else {
-            hot_since = -1;
-            if (smooth < cfg.flash_clear) flashing = 0;
-        }
-
         uint8_t R, G;
-        int effect = flashing ? EFFECT_FLASHING : EFFECT_STATIC;
-        if (flashing) { R = 255; G = 0; } else temp_to_rgb(smooth, &R, &G);
+        int has_sample = read_temp(tfd, &t) == 0;
+        int effect = gauge_step(&state, t, now, dt, has_sample, &R, &G);
 
         if (effect != last_effect || R != lastR || G != lastG) {
             if (cfg.verbose)
                 printf("Tctl %5.1f  smooth %5.1f  -> %s #%02X%02X00\n",
-                       t, smooth, flashing ? "FLASH" : "static", R, G);
+                       t, state.smooth, state.flashing ? "FLASH" : "static", R, G);
             int ok = 1;
             if (!cfg.dry_run) {
                 if (hfd < 0 && now - last_reopen > 2) {
