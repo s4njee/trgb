@@ -83,7 +83,7 @@ Turn the motherboard's RGB headers into a CPU temperature gauge, and give it a d
 
 - **Smoothing:** an asymmetric exponential moving average on Tctl. Rise τ 0.25 s, fall τ 1.0 s, `α = 1 − e^(−dt/τ)`.
 - **Overheat alarm:** smoothed ≥ `flash_at_c` (95) for `hold_s` (10) → hardware *Flashing* effect in red until smoothed < `clear_below_c` (92).
-- **Writes:** only when the RGB bytes or the effect change.
+- **Writes:** only when the desired report changes (RGB, effect, or selected headers) or when a controller reconnects.
 
 ### 3.2 Screens (from the mockup)
 
@@ -190,7 +190,7 @@ A missing file or omitted setting uses the defaults above. An invalid file: the 
 |---|---|---|
 | → daemon | `{"cmd":"subscribe"}` | Start status messages. The daemon first sends `history` (the last 60 s of Tctl at 1 Hz), then `status` at 4 Hz until the client disconnects. |
 | → daemon | `{"cmd":"reload"}` | Re-read the config. Reply `{"ok":true}` or `{"ok":false,"error":"…"}`. SIGHUP does the same. |
-| → daemon | `{"cmd":"preview","tctl":81.5}` / `{"cmd":"preview","tctl":null}` | Drive the LEDs as if Tctl were this value; `null` ends it. Ends by itself 5 s after the last preview message, so a crashed GUI can't leave it on. |
+| → daemon | `{"cmd":"preview","tctl":81.5}` / `{"cmd":"preview","tctl":null}` | Display the curve colour at this temperature; `null` ends it. Expires 5 s after the last preview message. The actual overheat alarm always takes priority. |
 | ← daemon | `{"t":"status","tctl":74.2,"smooth":73.8,"rgb":"#B9FF00","effect":"static","writes_per_s":4.1,"device":"hidraw3","config_ok":true}` | Live state |
 | ← daemon | `{"t":"history","tctl":[66.0, …]}` | Sparkline backfill |
 
@@ -283,9 +283,11 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 ##### T1.4 Tick engine
 *Area:* `engine.rs`. *Depends:* T1.2, T1.3
-- [ ] `Engine::tick(tctl, now) -> Output { rgb, effect, changed }`: the pure core of the daemon (smoothing → alarm → curve → colour → change detection). The GUI uses it too, to preview.
-- [ ] `Engine::set_config()` keeps the smoothing state, so a reload doesn't jump the colour.
-- [ ] Preview override with its 5 s timeout.
+- [x] `Engine::tick(tctl, now) -> Output { rgb, effect, changed }`: the pure core of the daemon (smoothing → alarm → curve → colour → change detection). The GUI can use `Engine::colour_at` for the same preview colours.
+- [x] `Engine::set_config()` keeps the smoothing state, so a reload doesn't jump the colour.
+- [x] Preview override with its 5 s timeout.
+
+*All §0.1 checks passed. Unit tests verify exact preview colour, expiry, alarm priority, and change detection without touching hardware. Daemon resource measurements are deferred to T2.6.*
 
 ##### T1.5 Sensor and device discovery, report encoding
 *Area:* `sensor.rs`, `device.rs`, `mystic185.rs`, `scripts/dump_report.py`. *Depends:* T1.1
