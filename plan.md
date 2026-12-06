@@ -231,7 +231,7 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 | M0 | T0 | Workspace, toolchain, git | done |
 | M1 | T1 | `trgb-core`: model, maths, report, discovery | done |
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
-| M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | to do |
+| M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | in progress |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | to do |
 | M5 | T5 | Inspector, Apply/Revert, LED preview | to do |
 | M6 | T6 | Install, desktop entry, docs | to do |
@@ -357,8 +357,10 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T3.1 Window and app
 *Area:* `crates/trgb-app/src/main.rs`. *Depends:* T0.1
-- [ ] Opens a 1240×780 window (min 960×640), title "trgb", `app_id` "trgb", following blackbird's `main.rs` (assets, fonts, `QuitMode`, key bindings for mkit `text_field`).
-- [ ] A second launch focuses the existing window (blackbird's `instance.rs` pattern, simplified).
+- [x] Opens a 1240×780 window (min 960×640), title "trgb", `app_id` "trgb", following blackbird's `main.rs` (`QuitMode` and mkit `text_field` key bindings; assets and fonts in T3.3).
+- [x] A second launch asks the compositor to focus the existing window (blackbird's `instance.rs` pattern, simplified).
+
+*All §0.1 checks passed. A native Wayland smoke test verified title/app ID, both dimensions, and a second launch that requested activation without creating another window. Wayland retains final control of focus. The remote mockup requires sign-in, so this shell was checked against §3.2's dimensions. Fonts and the full layout land in subsequent stories.*
 
 ##### T3.2 Theme from Blackbird tokens
 *Area:* `design/tokens.json`, `scripts/gen_tokens.py`, `src/theme.rs`. *Depends:* T3.1

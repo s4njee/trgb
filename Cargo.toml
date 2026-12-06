@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.98.0"
 
 [workspace.dependencies]
+async-net = "2"
 trgb-core = { path = "crates/trgb-core" }
 nix = { version = "0.31", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -14,7 +15,7 @@ serde_json = "1"
 tempfile = "3"
 toml = "1.1"
 
-# Blackbird GUI pins (ADR-0001). The GUI shell will opt into these in T3.1.
+# Blackbird GUI pins (ADR-0001).
 gpui = { package = "gpui-pre", version = "=0.3.5" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.5", features = ["wayland", "x11", "font-kit"] }
 mkit = { git = "https://github.com/s4njee/mkit", rev = "7d4511a3ae6948ce02e08ed507cc84eab6f2b1ad", default-features = false }

@@ -1,1 +1,79 @@
-fn main() {}
+mod instance;
+mod shell;
+
+use std::process::ExitCode;
+
+use gpui::{
+    App, AppContext, Bounds, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+};
+
+use crate::instance::Launch;
+use crate::shell::Shell;
+
+fn main() -> ExitCode {
+    let (primary, requests) = match instance::claim() {
+        Ok(Launch::Forwarded) => return ExitCode::SUCCESS,
+        Ok(Launch::Editor(primary, listener)) => {
+            match async_net::unix::UnixListener::try_from(listener) {
+                Ok(listener) => (Some(primary), Some(listener)),
+                Err(error) => {
+                    eprintln!("trgb: window activation listener unavailable: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("trgb: running without single-instance activation: {error}");
+            (None, None)
+        }
+        Err(error) => {
+            eprintln!("trgb: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let _primary = primary;
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            cx.bind_keys(mkit::text_field::default_key_bindings());
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1240.0), px(780.0)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(960.0), px(640.0))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("trgb".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("trgb".into()),
+                ..Default::default()
+            };
+            let window = match cx.open_window(options, |_, cx| cx.new(|_| Shell)) {
+                Ok(window) => window,
+                Err(error) => {
+                    eprintln!("trgb: could not open the editor: {error}");
+                    cx.quit();
+                    return;
+                }
+            };
+
+            if let Some(requests) = requests {
+                cx.spawn(async move |cx| {
+                    while let Ok((_, _)) = requests.accept().await {
+                        if window
+                            .update(cx, |_, window, _| window.activate_window())
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            cx.activate(true);
+        });
+    ExitCode::SUCCESS
+}
