@@ -1,5 +1,6 @@
 mod cli;
 mod controller;
+mod openrgb;
 mod replay;
 mod socket;
 mod telemetry;
@@ -115,6 +116,8 @@ fn live(
     arm_timer(&timer, engine.config().response.poll_ms)?;
     if dry_run {
         eprintln!("trgbd: dry run; no HID writes");
+    } else {
+        openrgb::warn_if_running();
     }
 
     let mut gauge = Gauge {

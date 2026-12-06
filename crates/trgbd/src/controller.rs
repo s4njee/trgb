@@ -47,6 +47,9 @@ impl Controller {
         }
         match MysticDevice::discover() {
             Ok(device) => {
+                if self.offline_announced {
+                    crate::openrgb::warn_if_running();
+                }
                 let status = if self.offline_announced {
                     "controller back"
                 } else {

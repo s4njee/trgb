@@ -332,7 +332,9 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T2.4 OpenRGB check
 *Depends:* T2.1
-- [ ] At startup and on rediscovery, if an `openrgb` process is running, log a warning that both will fight over the controller.
+- [x] At startup and on rediscovery, if an `openrgb` process is running, log a warning that both will fight over the controller.
+
+*All §0.1 checks passed. A procfs fixture verified exact process-name matching without running a second HID writer.*
 
 ##### T2.5 systemd unit
 *Area:* `packaging/trgbd.service`. *Depends:* T2.1
