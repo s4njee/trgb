@@ -182,7 +182,7 @@ jrgb2 = true
 onboard = true
 ```
 
-A missing file means the defaults above. An invalid file: the daemon logs why and keeps its previous config (or the defaults at startup); the GUI shows the error and opens the defaults.
+A missing file or omitted setting uses the defaults above. An invalid file: the daemon logs why and keeps its previous config (or the defaults at startup); the GUI shows the error and opens the defaults. Saving from the GUI rewrites the TOML, so comments and manual formatting are not preserved.
 
 **Socket** `$XDG_RUNTIME_DIR/trgb.sock`, mode 0600. Newline-delimited JSON, one object per line.
 
@@ -226,7 +226,7 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 | Milestone | Epic | Goal | Status |
 |---|---|---|---|
 | M0 | T0 | Workspace, toolchain, git | done |
-| M1 | T1 | `trgb-core`: model, maths, report, discovery | to do |
+| M1 | T1 | `trgb-core`: model, maths, report, discovery | in progress |
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | to do |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | to do |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | to do |
@@ -258,10 +258,12 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 ##### T1.1 Config model
 *Area:* `crates/trgb-core/src/config.rs`. *Depends:* T0.1
-- [ ] `Config`, `Curve`, `Response`, `Alarm`, `Headers` with serde, defaults as in §4.3, `version = 1`.
-- [ ] `Config::load(path)` / `Config::save(path)` (atomic), `Config::default_path()` honouring `XDG_CONFIG_HOME`.
-- [ ] `Config::validate()` returns every problem with a message the GUI can show: 2–8 points, sorted, ≥ 1 °C apart, 30–100 °C, heat 0–1, ranges in §4.3, `clear_below_c < flash_at_c`.
-- [ ] Round-trip and validation tests, including a hand-edited file with comments (comments may be lost on save; say so in the GUI's save path doc).
+- [x] `Config`, `Curve`, `Response`, `Alarm`, `Headers` with serde, defaults as in §4.3, `version = 1`.
+- [x] `Config::load(path)` / `Config::save(path)` (atomic), `Config::default_path()` honouring `XDG_CONFIG_HOME`.
+- [x] `Config::validate()` returns every problem with a message the GUI can show: 2–8 points, sorted, ≥ 1 °C apart, 30–100 °C, heat 0–1, ranges in §4.3, `clear_below_c < flash_at_c`.
+- [x] Round-trip and validation tests, including a hand-edited file with comments (comments may be lost on save; see §4.3 and `Config::save`).
+
+*All §0.1 checks passed. Eight tests cover defaults, aggregate validation, atomic replacement, and config path handling. Daemon resource measurements are deferred to T2.6.*
 
 ##### T1.2 Curve and colour
 *Area:* `curve.rs`, `colour.rs`. *Depends:* T1.1
