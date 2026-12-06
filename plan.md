@@ -227,7 +227,7 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 |---|---|---|---|
 | M0 | T0 | Workspace, toolchain, git | done |
 | M1 | T1 | `trgb-core`: model, maths, report, discovery | done |
-| M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | to do |
+| M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | to do |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | to do |
 | M5 | T5 | Inspector, Apply/Revert, LED preview | to do |
@@ -303,12 +303,14 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 #### Epic T2: `trgbd`
 
-##### T2.1 Main loop
+##### T2.1 Main loop — in progress
 *Area:* `crates/trgbd`. *Depends:* T1.4, T1.5
 - [ ] One thread: `poll()` on a timerfd (poll interval) plus the socket listener and clients. No async runtime.
-- [ ] Flags matching the prototype: `-v`, `-n` (dry run), `-c PATH` (config), plus `--replay FILE` (read Tctl samples from a recorded trace instead of sysfs, for T2.6). Logs to stderr (journald picks it up).
+- [x] Flags matching the prototype: `-v`, `-n` (dry run), `-c PATH` (config), plus `--replay FILE` (read Tctl samples from a recorded trace instead of sysfs, for T2.6). Logs to stderr (journald picks it up).
 - [ ] Reads the original report at startup and restores it on SIGINT/SIGTERM.
 - [ ] Write errors close the device; rediscovery every 2 s; the log says "controller lost" / "controller back" once each.
+
+*Dry-run testing verified one thread, offline replay, and SIGTERM socket cleanup. The live handoff verified RGB changes in the physical controller's read-back; soak and restore verification are in progress. Client polling lands with T2.3.*
 
 ##### T2.2 Reload
 *Depends:* T2.1

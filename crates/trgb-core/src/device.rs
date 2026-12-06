@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 
 use crate::mystic185::{BoardLayout, MSI_VENDOR_ID, REPORT_ID, REPORT_LEN, Report, SAVE_OFFSET};
@@ -27,6 +27,12 @@ pub struct MysticDevice {
     node: PathBuf,
     layout: &'static BoardLayout,
     original: Report,
+}
+
+impl AsFd for MysticDevice {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
+    }
 }
 
 impl MysticDevice {

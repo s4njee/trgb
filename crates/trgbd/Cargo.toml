@@ -5,4 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+nix = { workspace = true, features = ["fs", "poll", "signal", "time"] }
 trgb-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

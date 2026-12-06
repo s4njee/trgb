@@ -259,6 +259,8 @@ dependencies = [
 name = "trgbd"
 version = "0.1.0"
 dependencies = [
+ "nix",
+ "tempfile",
  "trgb-core",
 ]
 
