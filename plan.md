@@ -459,6 +459,8 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 *Depends:* T3.2
 - [x] Two-column mkit `checkbox` grid. At least one must stay checked (the last one is disabled with a tooltip saying why).
 
+*Workspace checks passed, including the last-header guard and re-enabling another output.*
+
 ##### T5.4 Dirty state, Apply, Revert
 *Area:* `src/document.rs`. *Depends:* T4.5, T5.2, T5.3, T2.2
 - [x] The document is the edited `Config`; dirty = differs from what the daemon last loaded. Status bar text and button enablement follow it.

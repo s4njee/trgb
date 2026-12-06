@@ -18,7 +18,7 @@ use crate::{
     curve::table::PointsTable,
     daemon::{self, Update},
     document::Document,
-    inspector::{live, settings::Settings},
+    inspector::{headers::HeaderPanel, live, settings::Settings},
     status_bar::{self, LinkState},
     theme, toolbar,
 };
@@ -28,6 +28,7 @@ pub struct Shell {
     plot: Entity<TempCurve>,
     table: Entity<PointsTable>,
     settings: Entity<Settings>,
+    headers: Entity<HeaderPanel>,
     slider: Entity<Slider>,
     preview_at: Option<f64>,
     status: Option<Status>,
@@ -57,6 +58,7 @@ impl Shell {
                 let data = plot_data(860.0, &config, None, theme::palette(cx));
                 cx.new(|cx| TempCurve::new(data, cx))
             },
+            headers: cx.new(|cx| HeaderPanel::new(&config.headers, cx)),
             settings: cx.new(|cx| Settings::new(&config, cx)),
             table: cx.new(|_| PointsTable::new(config.curve.clone())),
             slider: cx
@@ -106,6 +108,12 @@ impl Shell {
         cx.subscribe(&shell.settings, |shell, _, edit, cx| {
             edit.apply(&mut shell.document.edited);
             cx.notify();
+        })
+        .detach();
+        cx.subscribe(&shell.headers, |shell, _, edit, cx| {
+            if edit.apply(&mut shell.document.edited.headers) {
+                cx.notify();
+            }
         })
         .detach();
         cx.observe_window_visibility(window, |shell, visibility, _, cx| {
@@ -379,6 +387,9 @@ impl Render for Shell {
         self.settings.update(cx, |settings, cx| {
             settings.sync(&self.document.edited, &problems, cx)
         });
+        self.headers.update(cx, |headers, cx| {
+            headers.sync(&self.document.edited.headers, cx)
+        });
         let inspector = div()
             .id("trgb-inspector")
             .overflow_y_scroll()
@@ -398,7 +409,8 @@ impl Render for Shell {
                 self.preview_at
                     .map(|t| (t, Engine::colour_at(&self.document.edited.curve, t))),
             ))
-            .child(self.settings.clone());
+            .child(self.settings.clone())
+            .child(self.headers.clone());
 
         div()
             .size_full()
