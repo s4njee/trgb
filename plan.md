@@ -232,7 +232,7 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 | M1 | T1 | `trgb-core`: model, maths, report, discovery | done |
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | done |
-| M4 | T4 | Curve editor: plot, knobs, table, presets, preview | to do |
+| M4 | T4 | Curve editor: plot, knobs, table, presets, preview | in progress |
 | M5 | T5 | Inspector, Apply/Revert, LED preview | to do |
 | M6 | T6 | Install, desktop entry, docs | to do |
 
@@ -398,11 +398,13 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T4.1 `TempCurve` element: drawing
 *Area:* `src/curve/plot.rs`. *Depends:* T3.2, T1.2
-- [ ] Draws everything in the §3.2 Plot row with the given geometry, on one `canvas` with `PathBuilder` paths (grid, zones, curve, marker), plus text labels as elements.
-- [ ] Output strip: one quad per °C (71 quads) in the exact LED colour.
-- [ ] Scales with the window: the plot keeps its proportions; at the minimum window size it is no smaller than 640×240.
-- [ ] Repaints only when the curve, preview temperature, live temperature or size changes.
-- [ ] ADR-0002 written.
+- [x] Draws everything in the §3.2 Plot row with the given geometry, on one `canvas` with `PathBuilder` paths (grid, zones, curve, marker), plus text labels as elements.
+- [x] Output strip: one quad per °C (71 quads) in the exact LED colour.
+- [x] Scales with the window: the plot keeps its proportions; at the minimum window size it is no smaller than 640×240.
+- [x] Repaints only when the curve, preview temperature, live temperature or size changes.
+- [x] ADR-0002 written.
+
+*Workspace checks passed. Geometry tests verify the 860×300 reference, 640×240 minimum, inverse coordinates, and all 71 contiguous output cells. The remote artboard still requires sign-in.*
 
 ##### T4.2 Knobs: mouse
 *Depends:* T4.1, T1.2

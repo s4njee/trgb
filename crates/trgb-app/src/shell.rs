@@ -8,9 +8,11 @@ use gpui::{
 use mkit::button::{Button, Size, Variant};
 use mkit::segmented_control::SegmentedControl;
 use trgb_core::config::{Config, Preset};
+use trgb_core::engine::Engine;
 use trgb_core::protocol::{Event, Status};
 
 use crate::{
+    curve::plot::{Layout, PlotData, TempCurve},
     daemon::{self, Update},
     status_bar::{self, LinkState},
     theme, toolbar,
@@ -18,6 +20,7 @@ use crate::{
 
 pub struct Shell {
     presets: Entity<SegmentedControl>,
+    plot: Entity<TempCurve>,
     status: Option<Status>,
     config_path: String,
     active_config: Option<Config>,
@@ -35,6 +38,10 @@ impl Shell {
             Config::default_path().map_or("—".into(), |path| path.display().to_string());
         let mut shell = Self {
             presets: cx.new(|_| toolbar::preset_control(Preset::Balanced)),
+            plot: {
+                let data = plot_data(860.0, None, None, theme::palette(cx));
+                cx.new(|_| TempCurve::new(data))
+            },
             status: None,
             config_path,
             active_config: None,
@@ -177,6 +184,21 @@ impl Render for Shell {
         });
         let width = f32::from(window.viewport_size().width);
         let inspector_width = (width - 680.0).clamp(280.0, 340.0);
+        let plot_width = width - inspector_width - 40.0;
+        let plot_height = Layout::new(plot_width).height;
+        let data = plot_data(
+            plot_width,
+            self.active_config.as_ref(),
+            self.status.as_ref(),
+            palette,
+        );
+        self.plot.update(cx, |plot, cx| plot.sync(data, cx));
+        let plot_style = div()
+            .w_full()
+            .h(px(plot_height))
+            .flex_none()
+            .style()
+            .clone();
         let editor = div()
             .flex_1()
             .min_w_0()
@@ -196,7 +218,8 @@ impl Render for Shell {
                     .text_size(px(12.0))
                     .text_color(palette.text_muted)
                     .child("Shape how motherboard lighting responds to CPU temperature."),
-            );
+            )
+            .child(self.plot.clone().cached(plot_style));
         let inspector = div()
             .flex_none()
             .w(px(inspector_width))
@@ -244,5 +267,27 @@ impl Render for Shell {
                 note,
                 start_daemon,
             ))
+    }
+}
+
+fn plot_data(
+    width: f32,
+    config: Option<&Config>,
+    status: Option<&Status>,
+    palette: theme::Palette,
+) -> PlotData {
+    let config = config.cloned().unwrap_or_default();
+    let marker = status
+        .and_then(|s| s.tctl)
+        .map(|t| (t, Engine::colour_at(&config.curve, t)));
+    PlotData {
+        width,
+        curve: config.curve,
+        marker,
+        palette,
+        thresholds: config
+            .alarm
+            .enabled
+            .then_some((config.alarm.flash_at_c, config.alarm.clear_below_c)),
     }
 }
