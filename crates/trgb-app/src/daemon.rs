@@ -70,7 +70,14 @@ async fn watch_connection(path: &Path, events: &Sender<Update>) -> io::Result<()
 }
 
 pub async fn request(path: &Path, command: &Command) -> io::Result<Reply> {
-    let mut stream = UnixStream::connect(path).await?;
+    deadline(Duration::from_secs(2), async {
+        let stream = UnixStream::connect(path).await?;
+        command_reply(stream, command).await
+    })
+    .await
+}
+
+pub(crate) async fn command_reply(mut stream: UnixStream, command: &Command) -> io::Result<Reply> {
     send(&mut stream, command).await?;
     match receive(&mut BufReader::new(stream), &mut String::new()).await? {
         Message::Reply(reply) => Ok(reply),
@@ -79,6 +86,20 @@ pub async fn request(path: &Path, command: &Command) -> io::Result<Reply> {
             "expected a command reply from trgbd",
         )),
     }
+}
+
+pub(crate) async fn deadline<T>(
+    duration: Duration,
+    future: impl std::future::Future<Output = io::Result<T>>,
+) -> io::Result<T> {
+    futures_lite::future::race(future, async move {
+        async_io::Timer::after(duration).await;
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the daemon did not respond within the timeout",
+        ))
+    })
+    .await
 }
 
 async fn send(stream: &mut UnixStream, command: &Command) -> io::Result<()> {

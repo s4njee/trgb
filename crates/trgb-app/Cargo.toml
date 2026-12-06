@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 async-channel.workspace = true
+async-io = "2"
 async-net.workspace = true
 futures-lite.workspace = true
 gpui.workspace = true
@@ -19,5 +20,5 @@ nix.workspace = true
 serde_json.workspace = true
 trgb-core.workspace = true
 
-[dev-dependencies]
 tempfile.workspace = true
+toml.workspace = true

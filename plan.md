@@ -469,6 +469,8 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 - [x] Closing the window with unsaved changes asks "Apply changes before closing?" (Apply / Discard / Cancel).
 - [x] Ctrl+S applies, Ctrl+Z / Ctrl+Shift+Z undo and redo curve edits (keep the last 50 states).
 
+*Workspace checks passed. Socket tests verified saving before reload and exact rollback of the old bytes on rejection. Revert reads disk; if disk and daemon differ, the status still shows the edit as unsaved relative to the daemon. Focus checks surface external file changes without overwriting current edits.*
+
 ##### T5.5 Preview on LEDs
 *Depends:* T5.4, T2.3
 - [x] A "Preview on LEDs" toggle next to the slider (off by default). While on, slider moves send `preview` (rate-limited to 20/s) and the LEDs follow; turning it off, closing the window or 5 s of silence ends the preview.

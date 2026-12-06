@@ -1,5 +1,7 @@
 use gpui::StatefulInteractiveElement;
+use gpui::{AnyWindowHandle, PromptLevel};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -19,6 +21,7 @@ use crate::{
     daemon::{self, Update},
     document::Document,
     inspector::{headers::HeaderPanel, live, settings::Settings},
+    save::{self, Stamp},
     status_bar::{self, LinkState},
     theme, toolbar,
 };
@@ -33,6 +36,12 @@ pub struct Shell {
     preview_at: Option<f64>,
     status: Option<Status>,
     config_path: String,
+    config_file: Option<PathBuf>,
+    disk_stamp: Option<Stamp>,
+    file_changed: bool,
+    save_error: Option<String>,
+    applying: bool,
+    prompting: bool,
     document: Document,
     history: VecDeque<f64>,
     history_updated: Option<Instant>,
@@ -48,10 +57,14 @@ impl Shell {
         let config_path = path
             .as_ref()
             .map_or("—".into(), |path| path.display().to_string());
-        let config = path
-            .as_ref()
-            .and_then(|path| Config::load(path).ok())
-            .unwrap_or_default();
+        let (config, save_error) = match path.as_ref().map(Config::load).transpose() {
+            Ok(config) => (config.unwrap_or_default(), None),
+            Err(error) => (
+                Config::default(),
+                Some(format!("Could not read configuration: {error}")),
+            ),
+        };
+        let disk_stamp = path.as_deref().and_then(save::stamp);
         let mut shell = Self {
             presets: cx.new(|_| toolbar::preset_control(config.curve.preset)),
             plot: {
@@ -66,6 +79,12 @@ impl Shell {
             preview_at: None,
             status: None,
             config_path,
+            config_file: path,
+            disk_stamp,
+            file_changed: false,
+            save_error,
+            applying: false,
+            prompting: false,
             document: Document::new(config),
             history: VecDeque::with_capacity(60),
             history_updated: None,
@@ -120,6 +139,17 @@ impl Shell {
             shell.watch_while_visible(visibility.is_visible(), cx);
         })
         .detach();
+        cx.observe_window_activation(window, |shell, window, cx| {
+            if window.is_window_active() {
+                shell.check_disk(cx);
+            }
+        })
+        .detach();
+        let view = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            view.update(cx, |shell, cx| shell.confirm_close(window, cx))
+                .unwrap_or(true)
+        });
         shell.watch_while_visible(window.is_visible(), cx);
         shell
     }
@@ -236,6 +266,10 @@ impl Shell {
             Update::Event(Event::Config { config, path, .. }) => {
                 self.document.receive_active(config);
                 self.sync_preset(cx);
+                if self.config_path != path {
+                    self.config_file = Some(PathBuf::from(&path));
+                    self.disk_stamp = self.config_file.as_deref().and_then(save::stamp);
+                }
                 self.config_path = path;
             }
             Update::Disconnected => {
@@ -251,6 +285,129 @@ impl Shell {
             }
         }
         cx.notify();
+    }
+
+    fn check_disk(&mut self, cx: &mut Context<Self>) {
+        if self.applying {
+            return;
+        }
+        let stamp = self.config_file.as_deref().and_then(save::stamp);
+        if stamp == self.disk_stamp {
+            return;
+        }
+        self.disk_stamp = stamp;
+        if self.document.dirty() {
+            self.file_changed = true;
+            cx.notify();
+        } else {
+            self.revert(cx);
+        }
+    }
+
+    fn revert(&mut self, cx: &mut Context<Self>) {
+        if self.applying {
+            return;
+        }
+        let Some(path) = &self.config_file else {
+            return;
+        };
+        self.disk_stamp = save::stamp(path);
+        match Config::load(path) {
+            Ok(config) => {
+                self.document.revert(config);
+                self.file_changed = false;
+                self.save_error = None;
+                self.sync_preset(cx);
+            }
+            Err(error) => self.save_error = Some(format!("Revert failed: {error}")),
+        }
+        cx.notify();
+    }
+
+    fn apply(&mut self, close: Option<AnyWindowHandle>, cx: &mut Context<Self>) {
+        if self.applying || !self.document.dirty() {
+            return;
+        }
+        if let Err(problems) = self.document.edited.validate() {
+            self.save_error = Some(format!(
+                "Not saved · {}",
+                problems
+                    .iter()
+                    .map(|p| p.message)
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            ));
+            cx.notify();
+            return;
+        }
+        let (Some(path), Ok(socket)) = (self.config_file.clone(), daemon::socket_path()) else {
+            self.save_error = Some("Could not locate the configuration or daemon socket".into());
+            cx.notify();
+            return;
+        };
+        let config = self.document.edited.clone();
+        let writing = config.clone();
+        self.applying = true;
+        self.save_error = None;
+        cx.notify();
+        let job = cx
+            .background_executor()
+            .spawn(async move { save::apply(&writing, &path, &socket).await });
+        cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let should_close = view
+                .update(cx, |shell, cx| {
+                    shell.applying = false;
+                    shell.disk_stamp = shell.config_file.as_deref().and_then(save::stamp);
+                    match result {
+                        Ok(()) => {
+                            shell.document.baseline = config;
+                            shell.document.daemon_confirmed = true;
+                            shell.file_changed = false;
+                        }
+                        Err(error) => shell.save_error = Some(error),
+                    }
+                    cx.notify();
+                    shell.save_error.is_none() && !shell.document.dirty()
+                })
+                .unwrap_or(false);
+            if should_close && let Some(close) = close {
+                let _ = close.update(cx, |_, window, _| window.remove_window());
+            }
+        })
+        .detach();
+    }
+
+    fn confirm_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.applying || self.prompting {
+            return false;
+        }
+        if !self.document.dirty() {
+            return true;
+        }
+        self.prompting = true;
+        let handle = window.window_handle();
+        let response = window.prompt(
+            PromptLevel::Warning,
+            "Apply changes before closing?",
+            Some("Unapplied curve and inspector settings will be lost if you discard them."),
+            &["Apply", "Discard", "Cancel"],
+            cx,
+        );
+        cx.spawn(async move |view, cx| {
+            let response = response.await.ok();
+            let _ = view.update(cx, |shell, cx| {
+                shell.prompting = false;
+                if response == Some(0) {
+                    shell.apply(Some(handle), cx);
+                }
+            });
+            if response == Some(1) {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        })
+        .detach();
+        false
     }
 
     fn start_daemon(&mut self, cx: &mut Context<Self>) {
@@ -278,15 +435,45 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
         let link = LinkState::from_status(self.status.as_ref());
-        let note = self.start_error.as_deref().unwrap_or_else(|| {
-            if self.document.dirty() {
-                "Unsaved changes"
-            } else if self.document.daemon_confirmed {
-                "Saved · matches daemon"
-            } else {
-                "No changes"
-            }
+        let note = self
+            .save_error
+            .as_deref()
+            .or(self.start_error.as_deref())
+            .unwrap_or_else(|| {
+                if self.applying {
+                    return "Applying…";
+                }
+                if self.file_changed {
+                    return "Config changed on disk · Revert to reload";
+                }
+                if self.document.dirty() {
+                    "Unsaved changes"
+                } else if self.document.daemon_confirmed {
+                    "Saved · matches daemon"
+                } else {
+                    "No changes"
+                }
+            });
+        let apply_view = cx.weak_entity();
+        let revert_view = cx.weak_entity();
+        let key_view = cx.weak_entity();
+        let apply = Button::new(if self.applying {
+            "Applying…"
+        } else {
+            "Apply to daemon"
+        })
+        .id(2)
+        .disabled(self.applying || !self.document.dirty() || self.status.is_none())
+        .on_activate(move |_, cx| {
+            let _ = apply_view.update(cx, |shell, cx| shell.apply(None, cx));
         });
+        let revert = Button::new("Revert")
+            .id(1)
+            .variant(Variant::Outline)
+            .disabled(self.applying || (!self.document.dirty() && !self.file_changed))
+            .on_activate(move |_, cx| {
+                let _ = revert_view.update(cx, |shell, cx| shell.revert(cx));
+            });
         let start_daemon = (link == LinkState::Offline).then(|| {
             let view = cx.weak_entity();
             Button::new(if self.starting {
@@ -319,8 +506,10 @@ impl Render for Shell {
             *rgb = actual;
         }
         self.plot.update(cx, |plot, cx| plot.sync(data, cx));
-        self.table
-            .update(cx, |table, cx| table.sync(&self.document.edited.curve, cx));
+        let problems = self.document.edited.validate().err().unwrap_or_default();
+        self.table.update(cx, |table, cx| {
+            table.sync(&self.document.edited.curve, &problems, cx)
+        });
         let plot_style = div()
             .w_full()
             .h(px(plot_height))
@@ -383,7 +572,6 @@ impl Render for Shell {
             .child(preview_row)
             .child(self.plot.clone().cached(plot_style))
             .child(self.table.clone());
-        let problems = self.document.edited.validate().err().unwrap_or_default();
         self.settings.update(cx, |settings, cx| {
             settings.sync(&self.document.edited, &problems, cx)
         });
@@ -410,12 +598,46 @@ impl Render for Shell {
                     .map(|t| (t, Engine::colour_at(&self.document.edited.curve, t))),
             ))
             .child(self.settings.clone())
-            .child(self.headers.clone());
+            .child(self.headers.clone())
+            .children(
+                problems
+                    .iter()
+                    .filter(|problem| problem.field == "headers")
+                    .map(|problem| {
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(palette.status_error)
+                            .child(problem.message)
+                    }),
+            );
 
         div()
             .size_full()
-            .on_key_down(|event, window, cx| {
+            .on_key_down(move |event, window, cx| {
                 let key = &event.keystroke;
+                if key.modifiers.control
+                    && !key.modifiers.alt
+                    && !key.modifiers.platform
+                    && matches!(key.key.as_str(), "s" | "z")
+                {
+                    let _ = key_view.update(cx, |shell, cx| {
+                        if key.key == "s" {
+                            shell.apply(None, cx);
+                        } else {
+                            let changed = if key.modifiers.shift {
+                                shell.document.redo()
+                            } else {
+                                shell.document.undo()
+                            };
+                            if changed {
+                                shell.sync_preset(cx);
+                                cx.notify();
+                            }
+                        }
+                    });
+                    cx.stop_propagation();
+                    return;
+                }
                 if key.key == "tab"
                     && !key.modifiers.control
                     && !key.modifiers.alt
@@ -434,7 +656,13 @@ impl Render for Shell {
             .bg(palette.bg_app)
             .text_color(palette.text_primary)
             .font_family(crate::assets::SANS)
-            .child(toolbar::render(palette, link, self.presets.clone()))
+            .child(toolbar::render(
+                palette,
+                link,
+                self.presets.clone(),
+                revert,
+                apply,
+            ))
             .child(
                 div()
                     .flex()

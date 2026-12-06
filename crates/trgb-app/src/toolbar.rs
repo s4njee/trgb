@@ -1,5 +1,5 @@
 use gpui::{Div, Entity, FontWeight, ParentElement, Styled, div, px};
-use mkit::button::{Button, Variant};
+use mkit::button::Button;
 use mkit::segmented_control::{Item, SegmentedControl};
 use trgb_core::config::Preset;
 
@@ -28,7 +28,13 @@ pub fn preset_control(preset: Preset) -> SegmentedControl {
     )
 }
 
-pub fn render(palette: Palette, link: LinkState<'_>, presets: Entity<SegmentedControl>) -> Div {
+pub fn render(
+    palette: Palette,
+    link: LinkState<'_>,
+    presets: Entity<SegmentedControl>,
+    revert: Button,
+    apply: Button,
+) -> Div {
     let mark = div()
         .size(px(12.0))
         .flex_none()
@@ -63,13 +69,8 @@ pub fn render(palette: Palette, link: LinkState<'_>, presets: Entity<SegmentedCo
         .justify_end()
         .items_center()
         .gap(px(8.0))
-        .child(
-            Button::new("Revert")
-                .id(1)
-                .variant(Variant::Outline)
-                .disabled(true),
-        )
-        .child(Button::new("Apply to daemon").id(2).disabled(true));
+        .child(revert)
+        .child(apply);
 
     div()
         .h(px(52.0))

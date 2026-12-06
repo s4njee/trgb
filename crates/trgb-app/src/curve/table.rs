@@ -6,7 +6,7 @@ use gpui::{
 use mkit::button::{Button, Size, Variant};
 use mkit::scrubbable_number_field::{ScrubbableNumberField, ValueCommitted};
 use trgb_core::colour::{heat_to_hue, heat_to_rgb, hue_to_heat};
-use trgb_core::config::{Curve, MIN_POINTS, Point};
+use trgb_core::config::{Curve, MIN_POINTS, Point, ValidationProblem};
 
 use crate::assets::MONO;
 use crate::curve::plot::{Edit, led};
@@ -29,6 +29,7 @@ enum Axis {
 pub struct PointsTable {
     curve: Curve,
     editor: Option<CellEditor>,
+    errors: Vec<ValidationProblem>,
 }
 impl EventEmitter<Edit> for PointsTable {}
 
@@ -37,10 +38,21 @@ impl PointsTable {
         Self {
             curve,
             editor: None,
+            errors: Vec::new(),
         }
     }
 
-    pub fn sync(&mut self, curve: &Curve, cx: &mut Context<Self>) {
+    pub fn sync(&mut self, curve: &Curve, problems: &[ValidationProblem], cx: &mut Context<Self>) {
+        let errors = problems
+            .iter()
+            .filter(|problem| problem.field.starts_with("curve.points"))
+            .cloned()
+            .collect::<Vec<_>>();
+        if self.errors != errors {
+            self.errors = errors;
+            cx.notify();
+        }
+
         if self.curve != *curve {
             self.curve = curve.clone();
             self.editor = None;
@@ -255,6 +267,14 @@ impl Render for PointsTable {
                     ),
             );
         }
+        body = body.children(self.errors.iter().map(|problem| {
+            div()
+                .px(px(10.0))
+                .py(px(2.0))
+                .text_size(px(11.0))
+                .text_color(p.status_error)
+                .child(format!("{} · {}", problem.field, problem.message))
+        }));
         let footer = div()
             .flex()
             .items_center()
