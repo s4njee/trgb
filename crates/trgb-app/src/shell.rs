@@ -7,13 +7,14 @@ use gpui::{
 };
 use mkit::button::{Button, Size, Variant};
 use mkit::segmented_control::SegmentedControl;
-use trgb_core::config::{Config, Preset};
+use trgb_core::config::Config;
 use trgb_core::engine::Engine;
 use trgb_core::protocol::{Event, Status};
 
 use crate::{
-    curve::plot::{Layout, PlotData, TempCurve},
+    curve::plot::{Edit, Layout, PlotData, TempCurve},
     daemon::{self, Update},
+    document::Document,
     status_bar::{self, LinkState},
     theme, toolbar,
 };
@@ -23,7 +24,7 @@ pub struct Shell {
     plot: Entity<TempCurve>,
     status: Option<Status>,
     config_path: String,
-    active_config: Option<Config>,
+    document: Document,
     history: VecDeque<f64>,
     history_updated: Option<Instant>,
     watcher: Option<Task<()>>,
@@ -34,17 +35,23 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let config_path =
-            Config::default_path().map_or("—".into(), |path| path.display().to_string());
+        let path = Config::default_path().ok();
+        let config_path = path
+            .as_ref()
+            .map_or("—".into(), |path| path.display().to_string());
+        let config = path
+            .as_ref()
+            .and_then(|path| Config::load(path).ok())
+            .unwrap_or_default();
         let mut shell = Self {
-            presets: cx.new(|_| toolbar::preset_control(Preset::Balanced)),
+            presets: cx.new(|_| toolbar::preset_control(config.curve.preset)),
             plot: {
-                let data = plot_data(860.0, None, None, theme::palette(cx));
+                let data = plot_data(860.0, &config, None, theme::palette(cx));
                 cx.new(|_| TempCurve::new(data))
             },
             status: None,
             config_path,
-            active_config: None,
+            document: Document::new(config),
             history: VecDeque::with_capacity(60),
             history_updated: None,
             watcher: None,
@@ -52,12 +59,34 @@ impl Shell {
             start_error: None,
             _start_job: None,
         };
+        cx.subscribe(&shell.plot, |shell, _, edit, cx| match *edit {
+            Edit::BeginDrag => shell.document.begin_curve_gesture(),
+            Edit::EndDrag => shell.document.end_curve_gesture(),
+            Edit::Move(i, t, h) => {
+                if shell.document.edit_curve(|curve| {
+                    curve.move_point(i, t, h);
+                }) {
+                    shell.sync_preset(cx);
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
         cx.observe_window_visibility(window, |shell, visibility, _, cx| {
             shell.watch_while_visible(visibility.is_visible(), cx);
         })
         .detach();
         shell.watch_while_visible(window.is_visible(), cx);
         shell
+    }
+
+    fn sync_preset(&self, cx: &mut Context<Self>) {
+        let value = toolbar::preset_value(self.document.edited.curve.preset);
+        self.presets.update(cx, |presets, cx| {
+            if presets.value() != Some(value) {
+                presets.set_value(Some(value.to_owned()), cx);
+            }
+        });
     }
 
     fn watch_while_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
@@ -110,12 +139,13 @@ impl Shell {
                 self.history_updated = Some(Instant::now());
             }
             Update::Event(Event::Config { config, path, .. }) => {
-                self.active_config = Some(config);
+                self.document.receive_active(config);
+                self.sync_preset(cx);
                 self.config_path = path;
             }
             Update::Disconnected => {
                 let had_status = self.status.take().is_some();
-                let had_config = self.active_config.take().is_some();
+                let had_config = std::mem::replace(&mut self.document.daemon_confirmed, false);
                 let had_history = !self.history.is_empty();
                 self.history.clear();
                 self.history_updated = None;
@@ -161,7 +191,9 @@ impl Render for Shell {
                 |temperature| format!("{temperature:.1} °C"),
             );
         let note = self.start_error.as_deref().unwrap_or_else(|| {
-            if self.active_config.is_some() {
+            if self.document.dirty() {
+                "Unsaved changes"
+            } else if self.document.daemon_confirmed {
                 "Saved · matches daemon"
             } else {
                 "No changes"
@@ -188,7 +220,7 @@ impl Render for Shell {
         let plot_height = Layout::new(plot_width).height;
         let data = plot_data(
             plot_width,
-            self.active_config.as_ref(),
+            &self.document.edited,
             self.status.as_ref(),
             palette,
         );
@@ -272,17 +304,16 @@ impl Render for Shell {
 
 fn plot_data(
     width: f32,
-    config: Option<&Config>,
+    config: &Config,
     status: Option<&Status>,
     palette: theme::Palette,
 ) -> PlotData {
-    let config = config.cloned().unwrap_or_default();
     let marker = status
         .and_then(|s| s.tctl)
         .map(|t| (t, Engine::colour_at(&config.curve, t)));
     PlotData {
         width,
-        curve: config.curve,
+        curve: config.curve.clone(),
         marker,
         palette,
         thresholds: config

@@ -408,8 +408,10 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T4.2 Knobs: mouse
 *Depends:* T4.1, T1.2
-- [ ] Mouse down on a knob (hit radius 10 px) starts a drag; move updates via `Curve::move_point`; release ends it. Cursor grab/grabbing.
-- [ ] Any edit sets the preset to Custom and marks the document dirty.
+- [x] Mouse down on a knob (hit radius 10 px) starts a drag; move updates via `Curve::move_point`; release ends it. Cursor grab/grabbing.
+- [x] Any edit sets the preset to Custom and marks the document dirty.
+
+*Checks passed. Tests verify the circular 10 px hit target and that one drag marks Custom and produces one undo step.*
 
 ##### T4.3 Knobs: keyboard and accessibility
 *Depends:* T4.2

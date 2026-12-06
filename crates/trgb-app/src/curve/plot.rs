@@ -1,6 +1,8 @@
 use gpui::{
-    BorderStyle, Bounds, Context, Div, FontWeight, IntoElement, ParentElement, PathBuilder, Pixels,
-    Render, Rgba, Styled, Window, canvas, div, fill, point, px, quad, rgb, size,
+    BorderStyle, Bounds, Context, CursorStyle, Div, EventEmitter, FontWeight, HitboxBehavior,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
+    PathBuilder, Pixels, Render, Rgba, Styled, Window, canvas, div, fill, point, px, quad, rgb,
+    size,
 };
 use trgb_core::colour::heat_to_rgb;
 use trgb_core::config::{Curve, MAX_TEMP_C, MIN_TEMP_C};
@@ -64,11 +66,28 @@ pub struct PlotData {
 
 pub struct TempCurve {
     data: PlotData,
+    drag: Option<Drag>,
 }
+
+#[derive(Clone, Copy)]
+struct Drag {
+    index: usize,
+    offset_x: f32,
+    offset_y: f32,
+}
+
+#[derive(Clone, Copy)]
+pub enum Edit {
+    BeginDrag,
+    Move(usize, f64, f64),
+    EndDrag,
+}
+
+impl EventEmitter<Edit> for TempCurve {}
 
 impl TempCurve {
     pub fn new(data: PlotData) -> Self {
-        Self { data }
+        Self { data, drag: None }
     }
 
     pub fn sync(&mut self, data: PlotData, cx: &mut Context<Self>) {
@@ -77,6 +96,46 @@ impl TempCurve {
             cx.notify();
         }
     }
+
+    fn start_drag(&mut self, l: Layout, x: f32, y: f32, cx: &mut Context<Self>) -> bool {
+        let Some(drag) = hit_knob(&self.data.curve, l, x, y) else {
+            return false;
+        };
+        if self.drag.replace(drag).is_none() {
+            cx.emit(Edit::BeginDrag);
+        }
+        cx.notify();
+        true
+    }
+
+    fn finish_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.take().is_some() {
+            cx.emit(Edit::EndDrag);
+            cx.notify();
+        }
+    }
+}
+
+fn hit_knob(curve: &Curve, l: Layout, x: f32, y: f32) -> Option<Drag> {
+    curve
+        .points
+        .iter()
+        .enumerate()
+        .filter_map(|(index, knob)| {
+            let offset_x = x - l.x(knob.tctl_c);
+            let offset_y = y - l.y(knob.heat);
+            let distance2 = offset_x * offset_x + offset_y * offset_y;
+            (distance2 <= 100.0).then_some((
+                distance2,
+                Drag {
+                    index,
+                    offset_x,
+                    offset_y,
+                },
+            ))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, drag)| drag)
 }
 
 pub fn led(rgb8: [u8; 3]) -> Rgba {
@@ -96,12 +155,20 @@ fn label(x: f32, y: f32, content: String, color: Rgba) -> Div {
 }
 
 impl Render for TempCurve {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let d = self.data.clone();
         let palette = d.palette;
         let l = Layout::new(d.width);
         let thresholds = d.thresholds;
         let marker = d.marker;
+        let centers: Vec<_> = d
+            .curve
+            .points
+            .iter()
+            .map(|knob| (l.x(knob.tctl_c), l.y(knob.heat)))
+            .collect();
+        let weak = cx.weak_entity();
+        let dragging = self.drag.is_some();
         let mut root = div()
             .relative()
             .size_full()
@@ -112,9 +179,73 @@ impl Render for TempCurve {
             .overflow_hidden()
             .child(
                 canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| {
+                    move |bounds, window, _| {
+                        centers
+                            .into_iter()
+                            .map(|(x, y)| {
+                                let origin = bounds.origin + point(px(x - 10.0), px(y - 10.0));
+                                window.insert_hitbox(
+                                    Bounds::new(origin, size(px(20.0), px(20.0))),
+                                    HitboxBehavior::Normal,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                    move |bounds, hitboxes, window, _| {
                         paint(l, bounds, &d, window);
+                        for hitbox in hitboxes {
+                            window.set_cursor_style(CursorStyle::OpenHand, &hitbox);
+                        }
+                        if dragging {
+                            window.set_window_cursor_style(CursorStyle::ClosedHand);
+                        }
+                        let down = weak.clone();
+                        window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                            if phase.capture()
+                                && event.button == MouseButton::Left
+                                && bounds.contains(&event.position)
+                            {
+                                let local = event.position - bounds.origin;
+                                if down
+                                    .update(cx, |plot, cx| {
+                                        plot.start_drag(
+                                            l,
+                                            f32::from(local.x),
+                                            f32::from(local.y),
+                                            cx,
+                                        )
+                                    })
+                                    .unwrap_or(false)
+                                {
+                                    cx.stop_propagation();
+                                }
+                            }
+                        });
+                        if dragging {
+                            let movement = weak.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if !phase.capture() {
+                                    return;
+                                }
+                                let local = event.position - bounds.origin;
+                                let _ = movement.update(cx, |plot, cx| {
+                                    if !event.dragging() {
+                                        plot.finish_drag(cx);
+                                    } else if let Some(drag) = plot.drag {
+                                        let (t, h) = l.coordinates(
+                                            f32::from(local.x) - drag.offset_x,
+                                            f32::from(local.y) - drag.offset_y,
+                                        );
+                                        cx.emit(Edit::Move(drag.index, t, h));
+                                    }
+                                });
+                            });
+                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                                if phase.capture() && event.button == MouseButton::Left {
+                                    let _ = weak.update(cx, TempCurve::finish_drag);
+                                }
+                            });
+                        }
                     },
                 )
                 .absolute()
@@ -303,5 +434,16 @@ mod tests {
         assert_eq!(cells[0].0, 44.0);
         assert_eq!(cells[70].1, 844.0);
         assert!(cells.windows(2).all(|pair| pair[0].1 == pair[1].0));
+    }
+
+    #[test]
+    fn hit_test_has_ten_pixel_radius_and_preserves_pointer_offset() {
+        let l = Layout::new(860.0);
+        let x = l.x(79.0);
+        let y = l.y(0.5);
+        let curve = Curve::default();
+        assert!(hit_knob(&curve, l, x + 8., y + 8.).is_none());
+        let drag = hit_knob(&curve, l, x + 6., y - 7.).unwrap();
+        assert_eq!((drag.index, drag.offset_x, drag.offset_y), (1, 6., -7.));
     }
 }
