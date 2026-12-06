@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=trgb
+GenericName=CPU Temperature Gauge
+Comment=Map CPU temperature to motherboard RGB lighting
+Exec=trgb
+Icon=trgb
+Terminal=false
+Categories=Utility;
+StartupWMClass=trgb
