@@ -18,7 +18,7 @@ use crate::{
     curve::table::PointsTable,
     daemon::{self, Update},
     document::Document,
-    inspector::live,
+    inspector::{live, settings::Settings},
     status_bar::{self, LinkState},
     theme, toolbar,
 };
@@ -27,6 +27,7 @@ pub struct Shell {
     presets: Entity<SegmentedControl>,
     plot: Entity<TempCurve>,
     table: Entity<PointsTable>,
+    settings: Entity<Settings>,
     slider: Entity<Slider>,
     preview_at: Option<f64>,
     status: Option<Status>,
@@ -56,6 +57,7 @@ impl Shell {
                 let data = plot_data(860.0, &config, None, theme::palette(cx));
                 cx.new(|cx| TempCurve::new(data, cx))
             },
+            settings: cx.new(|cx| Settings::new(&config, cx)),
             table: cx.new(|_| PointsTable::new(config.curve.clone())),
             slider: cx
                 .new(|_| Slider::controlled("Preview at", vec![79.0], MIN_TEMP_C, MAX_TEMP_C, 0.5)),
@@ -99,6 +101,11 @@ impl Shell {
                 shell.sync_slider(cx);
                 cx.notify();
             }
+        })
+        .detach();
+        cx.subscribe(&shell.settings, |shell, _, edit, cx| {
+            edit.apply(&mut shell.document.edited);
+            cx.notify();
         })
         .detach();
         cx.observe_window_visibility(window, |shell, visibility, _, cx| {
@@ -368,6 +375,10 @@ impl Render for Shell {
             .child(preview_row)
             .child(self.plot.clone().cached(plot_style))
             .child(self.table.clone());
+        let problems = self.document.edited.validate().err().unwrap_or_default();
+        self.settings.update(cx, |settings, cx| {
+            settings.sync(&self.document.edited, &problems, cx)
+        });
         let inspector = div()
             .id("trgb-inspector")
             .overflow_y_scroll()
@@ -386,7 +397,8 @@ impl Render for Shell {
                 &self.history,
                 self.preview_at
                     .map(|t| (t, Engine::colour_at(&self.document.edited.curve, t))),
-            ));
+            ))
+            .child(self.settings.clone());
 
         div()
             .size_full()

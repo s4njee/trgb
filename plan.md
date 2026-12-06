@@ -453,6 +453,8 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 - [x] mkit `switch` for "Flash red at the limit"; the three alarm fields are disabled while it is off.
 - [x] The flash and clear thresholds move the plot's zone lines live.
 
+*Workspace checks passed. The numeric edits update the working document and plot immediately. Cross-field validation remains visible beneath the clear threshold when it is not below flash.*
+
 ##### T5.3 Headers panel
 *Depends:* T3.2
 - [x] Two-column mkit `checkbox` grid. At least one must stay checked (the last one is disabled with a tooltip saying why).
