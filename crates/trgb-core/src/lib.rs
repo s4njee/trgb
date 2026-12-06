@@ -8,4 +8,5 @@ pub mod device;
 pub mod engine;
 pub mod filter;
 pub mod mystic185;
+pub mod protocol;
 pub mod sensor;

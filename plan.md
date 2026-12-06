@@ -191,10 +191,13 @@ A missing file or omitted setting uses the defaults above. An invalid file: the 
 | → daemon | `{"cmd":"subscribe"}` | Start status messages. The daemon first sends `history` (the last 60 s of Tctl at 1 Hz), then `status` at 4 Hz until the client disconnects. |
 | → daemon | `{"cmd":"reload"}` | Re-read the config. Reply `{"ok":true}` or `{"ok":false,"error":"…"}`. SIGHUP does the same. |
 | → daemon | `{"cmd":"preview","tctl":81.5}` / `{"cmd":"preview","tctl":null}` | Display the curve colour at this temperature; `null` ends it. Expires 5 s after the last preview message. The actual overheat alarm always takes priority. |
+| → daemon | `{"cmd":"config"}` | Return `{"t":"config","config":{…},"path":"…","revision":0}` with the active config and its file path. |
 | ← daemon | `{"t":"status","tctl":74.2,"smooth":73.8,"rgb":"#B9FF00","effect":"static","writes_per_s":4.1,"device":"hidraw3","config_ok":true}` | Live state |
 | ← daemon | `{"t":"history","tctl":[66.0, …]}` | Sparkline backfill |
 
-When no client is connected, the daemon does no socket work beyond one `accept` check per tick (non-blocking listener in the same `poll()` as the tick timer).
+Status adds `config_revision`, which the GUI can compare with the revision from `config`. Temperature, colour and effect can be `null` if the sensor is unavailable. Device can be `null` if the controller is unavailable or the daemon is in dry-run mode. Preview commands acknowledge with the same reply format as reload.
+
+The listener is nonblocking and uses the same `poll()` as the tick timer. With no subscribers there is no status timer or message serialization. The daemon still takes a 1 Hz history sample for the next subscriber.
 
 ### 4.4 Decisions to record (ADRs)
 
@@ -303,27 +306,29 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 #### Epic T2: `trgbd`
 
-##### T2.1 Main loop — in progress
+##### T2.1 Main loop
 *Area:* `crates/trgbd`. *Depends:* T1.4, T1.5
-- [ ] One thread: `poll()` on a timerfd (poll interval) plus the socket listener and clients. No async runtime.
+- [x] One thread: `poll()` on a timerfd (poll interval) plus the socket listener and clients. No async runtime.
 - [x] Flags matching the prototype: `-v`, `-n` (dry run), `-c PATH` (config), plus `--replay FILE` (read Tctl samples from a recorded trace instead of sysfs, for T2.6). Logs to stderr (journald picks it up).
 - [x] Reads the original report at startup and restores it on SIGINT/SIGTERM.
 - [x] Write errors close the device; rediscovery every 2 s; the log says "controller lost" / "controller back" once each.
 
-*Dry-run testing verified one thread, offline replay and SIGTERM socket cleanup. A 160+ s `-v` soak observed physical RGB changes and exact 185-byte restoration on SIGTERM. Physical unplug/reconnect was not exercised. Client polling lands with T2.3.*
+*Dry-run testing verified one thread, offline replay and SIGTERM socket cleanup. A 160+ s `-v` soak observed physical RGB changes and exact 185-byte restoration on SIGTERM. Physical unplug/reconnect was not exercised. Client polling was verified with T2.3.*
 
-##### T2.2 Reload — in progress
+##### T2.2 Reload
 *Depends:* T2.1
-- [ ] SIGHUP and the `reload` command re-read and validate the config. Invalid → keep the old one, log every problem, reply with them.
+- [x] SIGHUP and the `reload` command re-read and validate the config. Invalid → keep the old one, log every problem, reply with them.
 - [x] Changed poll interval takes effect at the next tick.
 
-*Unit and dry-run process tests verified SIGHUP, aggregate error logging, retaining the previous configuration on invalid reload, and rearming the timer only on valid input. The socket reply lands with T2.3.*
+*Unit and dry-run process tests verified SIGHUP, aggregate error logging and socket replies, retaining the previous configuration on invalid reload, and rearming the timer only on valid input. The live socket also acknowledged reload successfully.*
 
 ##### T2.3 Socket
 *Area:* `trgbd/src/socket.rs`; message types in `trgb-core/src/protocol.rs` so the GUI shares them. *Depends:* T2.1
-- [ ] §4.3 protocol: `subscribe`, `history`, `status` at 4 Hz, `reload`, `preview` with timeout.
-- [ ] Socket mode 0600; a stale socket file from a crash is replaced; a second daemon refuses to start ("trgbd already running").
-- [ ] Up to 4 clients; a slow client is dropped, never blocks the tick.
+- [x] §4.3 protocol: `subscribe`, `history`, `status` at 4 Hz, `reload`, `preview` with timeout.
+- [x] Socket mode 0600; a stale socket file from a crash is replaced; a second daemon refuses to start ("trgbd already running").
+- [x] Up to 4 clients; a slow client is dropped, never blocks the tick.
+
+*All §0.1 checks passed. The live socket was mode 0600 and rejected a second daemon. Preview changed all five enabled header groups in the physical read-back, with the save flag clear. Live colour returned after 5.02 s as observed in the 4 Hz feed.*
 
 ##### T2.4 OpenRGB check
 *Depends:* T2.1

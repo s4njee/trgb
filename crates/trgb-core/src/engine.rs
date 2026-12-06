@@ -93,6 +93,11 @@ impl Engine {
         true
     }
 
+    pub fn preview_deadline(&self) -> Option<Duration> {
+        self.preview
+            .map(|preview| preview.updated_at.saturating_add(PREVIEW_TIMEOUT))
+    }
+
     pub fn tick(&mut self, tctl_c: f64, now: Duration) -> Output {
         let dt = self
             .last_tick

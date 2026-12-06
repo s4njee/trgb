@@ -28,6 +28,19 @@ impl Controller {
         self.connection.as_ref().map(|c| c.device.as_fd())
     }
 
+    pub fn name(&self) -> Option<&str> {
+        self.connection
+            .as_ref()?
+            .device
+            .node()
+            .file_name()?
+            .to_str()
+    }
+
+    pub fn retry_deadline(&self) -> Option<Duration> {
+        self.connection.is_none().then_some(self.next_discovery)
+    }
+
     pub fn discover(&mut self, now: Duration) {
         if self.connection.is_some() || now < self.next_discovery {
             return;
