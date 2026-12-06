@@ -275,9 +275,11 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 ##### T1.3 Smoothing and alarm
 *Area:* `filter.rs`, `alarm.rs`. *Depends:* T1.1
-- [ ] `Ema::step(sample, dt)` with separate rise and fall τ; τ = 0 passes samples through.
-- [ ] `Alarm::step(smoothed, now) -> bool` with hold and hysteresis.
-- [ ] Tests: a 66 → 90 °C step reaches 63 % in 0.25 s; the alarm fires after exactly `hold_s`, clears only below `clear_below_c`, and a brief dip below `flash_at_c` resets the hold timer.
+- [x] `Ema::step(sample, dt)` with separate rise and fall τ; τ = 0 passes samples through.
+- [x] `Alarm::step(smoothed, now) -> bool` with hold and hysteresis.
+- [x] Tests: a 66 → 90 °C step reaches 63 % in 0.25 s; the alarm fires after exactly `hold_s`, clears only below `clear_below_c`, and a brief dip below `flash_at_c` resets the hold timer.
+
+*All §0.1 checks passed. The filter moved 63.21% of a simulated step after one time constant and the alarm switched exactly at its configured hold boundary. Daemon resource measurements are deferred to T2.6.*
 
 ##### T1.4 Tick engine
 *Area:* `engine.rs`. *Depends:* T1.2, T1.3
