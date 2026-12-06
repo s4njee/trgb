@@ -68,7 +68,7 @@ fn main() -> ExitCode {
                         })
                         .detach();
                 }
-                cx.new(Shell::new)
+                cx.new(|cx| Shell::new(window, cx))
             }) {
                 Ok(window) => window,
                 Err(error) => {

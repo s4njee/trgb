@@ -231,7 +231,7 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 | M0 | T0 | Workspace, toolchain, git | done |
 | M1 | T1 | `trgb-core`: model, maths, report, discovery | done |
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
-| M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | in progress |
+| M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | done |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | to do |
 | M5 | T5 | Inspector, Apply/Revert, LED preview | to do |
 | M6 | T6 | Install, desktop entry, docs | to do |
@@ -386,9 +386,11 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T3.5 Daemon link
 *Area:* `src/daemon.rs`. *Depends:* T2.3, T3.1
-- [ ] Connects to the socket on a background executor (`smol`/`async-net` as blackbird does), subscribes, and pushes `status`/`history` into a GPUI entity. Reconnects every 2 s.
-- [ ] While the window is minimised or hidden, unsubscribe (close the connection) so neither side does work.
-- [ ] "Start daemon" button runs `systemctl --user start trgbd` and shows any error in the status bar.
+- [x] Connects to the socket on a background executor (`async-net`), subscribes, and pushes `status`/`history` into a GPUI entity. Reconnects every 2 s.
+- [x] While GPUI reports the window minimised or hidden, drop the socket task so neither side does subscription work.
+- [x] "Start daemon" button runs `systemctl --user start trgbd` and shows any error in the status bar.
+
+*All §0.1 checks passed. A real Wayland window subscribed to a fixture daemon, requested its active config, and reconnected after 2.00 s. On Wayland GPUI relies on the compositor's `xdg_toplevel.suspended` state to detect hidden windows. The installed systemd unit is exercised with packaging in M6.*
 
 ### M4 — Curve editor
 

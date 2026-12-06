@@ -5633,11 +5633,14 @@ dependencies = [
 name = "trgb-app"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "async-net",
+ "futures-lite",
  "gpui-pre",
  "gpui-pre-platform",
  "mkit",
  "nix",
+ "serde_json",
  "tempfile",
  "trgb-core",
 ]

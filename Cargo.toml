@@ -7,7 +7,9 @@ edition = "2024"
 rust-version = "1.98.0"
 
 [workspace.dependencies]
+async-channel = "2"
 async-net = "2"
+futures-lite = "2"
 trgb-core = { path = "crates/trgb-core" }
 nix = { version = "0.31", default-features = false }
 serde = { version = "1", features = ["derive"] }

@@ -9,11 +9,14 @@ name = "trgb"
 path = "src/main.rs"
 
 [dependencies]
+async-channel.workspace = true
 async-net.workspace = true
+futures-lite.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 mkit = { workspace = true, features = ["button", "checkbox", "scrubbable-number-field", "segmented-control", "slider", "switch", "text-field", "tooltip"] }
 nix.workspace = true
+serde_json.workspace = true
 trgb-core.workspace = true
 
 [dev-dependencies]

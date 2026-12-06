@@ -1,12 +1,17 @@
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
 use gpui::{
-    AppContext, Context, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Window,
-    div, px,
+    AppContext, Context, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Task,
+    Window, div, px,
 };
+use mkit::button::{Button, Size, Variant};
 use mkit::segmented_control::SegmentedControl;
 use trgb_core::config::{Config, Preset};
-use trgb_core::protocol::Status;
+use trgb_core::protocol::{Event, Status};
 
 use crate::{
+    daemon::{self, Update},
     status_bar::{self, LinkState},
     theme, toolbar,
 };
@@ -15,17 +20,124 @@ pub struct Shell {
     presets: Entity<SegmentedControl>,
     status: Option<Status>,
     config_path: String,
+    active_config: Option<Config>,
+    history: VecDeque<f64>,
+    history_updated: Option<Instant>,
+    watcher: Option<Task<()>>,
+    starting: bool,
+    start_error: Option<String>,
+    _start_job: Option<Task<()>>,
 }
 
 impl Shell {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config_path =
             Config::default_path().map_or("—".into(), |path| path.display().to_string());
-        Self {
+        let mut shell = Self {
             presets: cx.new(|_| toolbar::preset_control(Preset::Balanced)),
             status: None,
             config_path,
+            active_config: None,
+            history: VecDeque::with_capacity(60),
+            history_updated: None,
+            watcher: None,
+            starting: false,
+            start_error: None,
+            _start_job: None,
+        };
+        cx.observe_window_visibility(window, |shell, visibility, _, cx| {
+            shell.watch_while_visible(visibility.is_visible(), cx);
+        })
+        .detach();
+        shell.watch_while_visible(window.is_visible(), cx);
+        shell
+    }
+
+    fn watch_while_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if !visible {
+            self.watcher = None;
+            return;
         }
+        if self.watcher.is_some() {
+            return;
+        }
+        let Ok(path) = daemon::socket_path() else {
+            return;
+        };
+        let (tx, events) = async_channel::bounded(8);
+        let executor = cx.background_executor().clone();
+        let reader = executor.spawn(daemon::watch(path, tx, executor.clone()));
+        self.watcher = Some(cx.spawn(async move |view, cx| {
+            let _reader = reader;
+            while let Ok(update) = events.recv().await {
+                if view
+                    .update(cx, |shell, cx| shell.update_from_daemon(update, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn update_from_daemon(&mut self, update: Update, cx: &mut Context<Self>) {
+        match update {
+            Update::Event(Event::Status(status)) => {
+                let now = Instant::now();
+                if let Some(sample) = status.tctl
+                    && self
+                        .history_updated
+                        .is_none_or(|last| now - last >= Duration::from_secs(1))
+                {
+                    if self.history.len() >= 60 {
+                        self.history.pop_front();
+                    }
+                    self.history.push_back(sample);
+                    self.history_updated = Some(now);
+                }
+                self.start_error = None;
+                self.status = Some(status);
+            }
+            Update::Event(Event::History { mut tctl }) => {
+                self.history = tctl.split_off(tctl.len().saturating_sub(60)).into();
+                self.history_updated = Some(Instant::now());
+            }
+            Update::Event(Event::Config { config, path, .. }) => {
+                self.active_config = Some(config);
+                self.config_path = path;
+            }
+            Update::Disconnected => {
+                let had_status = self.status.take().is_some();
+                let had_config = self.active_config.take().is_some();
+                let had_history = !self.history.is_empty();
+                self.history.clear();
+                self.history_updated = None;
+                if !had_status && !had_config && !had_history {
+                    return;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn start_daemon(&mut self, cx: &mut Context<Self>) {
+        if self.starting {
+            return;
+        }
+        self.start_error = None;
+        self.starting = true;
+        cx.notify();
+        let job = cx
+            .background_executor()
+            .spawn(async { daemon::start_user_service() });
+        self._start_job = Some(cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let _ = view.update(cx, |shell, cx| {
+                shell.starting = false;
+                shell.start_error = result.err();
+                cx.notify();
+            });
+        }));
     }
 }
 
@@ -33,6 +145,36 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
         let link = LinkState::from_status(self.status.as_ref());
+        let tctl = self
+            .status
+            .as_ref()
+            .and_then(|status| status.tctl)
+            .map_or_else(
+                || "—".to_owned(),
+                |temperature| format!("{temperature:.1} °C"),
+            );
+        let note = self.start_error.as_deref().unwrap_or_else(|| {
+            if self.active_config.is_some() {
+                "Saved · matches daemon"
+            } else {
+                "No changes"
+            }
+        });
+        let start_daemon = (link == LinkState::Offline).then(|| {
+            let view = cx.weak_entity();
+            Button::new(if self.starting {
+                "Starting…"
+            } else {
+                "Start daemon"
+            })
+            .id(3)
+            .variant(Variant::Ghost)
+            .size(Size::Small)
+            .disabled(self.starting)
+            .on_activate(move |_, cx| {
+                let _ = view.update(cx, |shell, cx| shell.start_daemon(cx));
+            })
+        });
         let width = f32::from(window.viewport_size().width);
         let inspector_width = (width - 680.0).clamp(280.0, 340.0);
         let editor = div()
@@ -75,7 +217,7 @@ impl Render for Shell {
                 div()
                     .text_size(px(22.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("—"),
+                    .child(tctl),
             );
 
         div()
@@ -99,7 +241,8 @@ impl Render for Shell {
                 link,
                 self.status.as_ref().map(|status| status.writes_per_s),
                 &self.config_path,
-                "No changes",
+                note,
+                start_daemon,
             ))
     }
 }

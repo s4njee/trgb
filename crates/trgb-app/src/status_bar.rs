@@ -1,4 +1,5 @@
 use gpui::{Div, ParentElement, Rgba, Styled, div, px};
+use mkit::button::Button;
 use trgb_core::protocol::Status;
 
 use crate::assets::MONO;
@@ -63,6 +64,7 @@ pub fn render(
     rate: Option<f64>,
     path: &str,
     note: &str,
+    start_daemon: Option<Button>,
 ) -> Div {
     let writes = rate.map_or_else(
         || "— writes/s".to_owned(),
@@ -81,6 +83,7 @@ pub fn render(
         .text_size(px(11.0))
         .text_color(palette.text_muted)
         .child(div().flex_none().child(link.indicator(palette)))
+        .children(start_daemon)
         .child(div().flex_none().font_family(MONO).child(writes))
         .child(
             div()
@@ -90,7 +93,7 @@ pub fn render(
                 .font_family(MONO)
                 .child(path.to_owned()),
         )
-        .child(div().flex_none().child(note.to_owned()))
+        .child(div().max_w(px(340.0)).truncate().child(note.to_owned()))
 }
 
 #[cfg(test)]
