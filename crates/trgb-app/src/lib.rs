@@ -3,6 +3,7 @@ pub mod curve;
 pub mod daemon;
 pub mod document;
 pub mod inspector;
+pub mod led_preview;
 pub mod save;
 pub mod shell;
 pub mod status_bar;

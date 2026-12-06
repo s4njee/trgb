@@ -11,6 +11,7 @@ use gpui::{
 use mkit::button::{Button, Size, Variant};
 use mkit::segmented_control::{SegmentedControl, ValueChanged};
 use mkit::slider::{ChangeRequested, Slider};
+use mkit::switch::Switch;
 use trgb_core::config::{Config, Curve, MAX_TEMP_C, MIN_TEMP_C, Preset};
 use trgb_core::engine::Engine;
 use trgb_core::protocol::{Event, Status};
@@ -21,6 +22,7 @@ use crate::{
     daemon::{self, Update},
     document::Document,
     inspector::{headers::HeaderPanel, live, settings::Settings},
+    led_preview::{self, Change},
     save::{self, Stamp},
     status_bar::{self, LinkState},
     theme, toolbar,
@@ -34,6 +36,12 @@ pub struct Shell {
     headers: Entity<HeaderPanel>,
     slider: Entity<Slider>,
     preview_at: Option<f64>,
+    preview_switch: Entity<Switch>,
+    preview_enabled: bool,
+    preview_touched: bool,
+    preview_error: Option<String>,
+    preview_driver: Option<(led_preview::Input, Task<()>)>,
+    closing: bool,
     status: Option<Status>,
     config_path: String,
     config_file: Option<PathBuf>,
@@ -77,6 +85,12 @@ impl Shell {
             slider: cx
                 .new(|_| Slider::controlled("Preview at", vec![79.0], MIN_TEMP_C, MAX_TEMP_C, 0.5)),
             preview_at: None,
+            preview_switch: cx.new(|_| Switch::controlled("Preview on LEDs", false)),
+            preview_enabled: false,
+            preview_touched: false,
+            preview_error: None,
+            preview_driver: None,
+            closing: false,
             status: None,
             config_path,
             config_file: path,
@@ -118,11 +132,25 @@ impl Shell {
         .detach();
         cx.subscribe(&shell.slider, |shell, _, event: &ChangeRequested, cx| {
             if let Some(value) = event.0.first().copied() {
-                shell.preview_at = Some(slider_temperature(value));
+                let value = slider_temperature(value);
+                if shell.preview_at == Some(value) {
+                    return;
+                }
+                shell.preview_at = Some(value);
+                if shell.preview_enabled {
+                    shell.send_preview(Change::Show(value), cx);
+                }
                 shell.sync_slider(cx);
                 cx.notify();
             }
         })
+        .detach();
+        cx.subscribe(
+            &shell.preview_switch,
+            |shell, _, event: &mkit::switch::ChangeRequested, cx| {
+                shell.toggle_preview(event.0, cx);
+            },
+        )
         .detach();
         cx.subscribe(&shell.settings, |shell, _, edit, cx| {
             edit.apply(&mut shell.document.edited);
@@ -276,6 +304,14 @@ impl Shell {
                 let had_status = self.status.take().is_some();
                 let had_config = std::mem::replace(&mut self.document.daemon_confirmed, false);
                 let had_history = !self.history.is_empty();
+                if self.preview_enabled {
+                    self.preview_enabled = false;
+                    self.preview_driver = None;
+                    self.preview_switch.update(cx, |switch, cx| {
+                        switch.set_checked(false);
+                        cx.notify();
+                    });
+                }
                 self.history.clear();
                 self.history_updated = None;
                 self.sync_slider(cx);
@@ -372,17 +408,21 @@ impl Shell {
                 })
                 .unwrap_or(false);
             if should_close && let Some(close) = close {
-                let _ = close.update(cx, |_, window, _| window.remove_window());
+                let _ = view.update(cx, |shell, cx| shell.finish_close(close, cx));
             }
         })
         .detach();
     }
 
     fn confirm_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.applying || self.prompting {
+        if self.applying || self.prompting || self.closing {
             return false;
         }
         if !self.document.dirty() {
+            if self.preview_touched {
+                self.finish_close(window.window_handle(), cx);
+                return false;
+            }
             return true;
         }
         self.prompting = true;
@@ -400,14 +440,93 @@ impl Shell {
                 shell.prompting = false;
                 if response == Some(0) {
                     shell.apply(Some(handle), cx);
+                } else if response == Some(1) {
+                    shell.finish_close(handle, cx);
                 }
             });
-            if response == Some(1) {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-            }
         })
         .detach();
         false
+    }
+
+    fn toggle_preview(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.preview_error = None;
+        if on
+            && self
+                .status
+                .as_ref()
+                .and_then(|status| status.device.as_ref())
+                .is_none()
+        {
+            self.preview_error = Some("Connect a controller to preview on LEDs".into());
+            cx.notify();
+            return;
+        }
+        self.preview_enabled = on;
+        self.preview_switch.update(cx, |switch, cx| {
+            switch.set_checked(on);
+            cx.notify();
+        });
+        if on {
+            if let Some(t) = self.preview_at {
+                self.send_preview(Change::Show(t), cx);
+            }
+        } else if self.preview_touched {
+            self.send_preview(Change::End, cx);
+        }
+        cx.notify();
+    }
+
+    fn send_preview(&mut self, change: Change, cx: &mut Context<Self>) {
+        if self.preview_driver.is_none() {
+            let Ok(path) = daemon::socket_path() else {
+                return;
+            };
+            let (input, feed) = led_preview::channel();
+            let (tx, rx) = async_channel::bounded(2);
+            let worker = cx
+                .background_executor()
+                .spawn(led_preview::run(path, feed, tx));
+            let handle = cx.spawn(async move |view, cx| {
+                let _worker = worker;
+                while let Ok(error) = rx.recv().await {
+                    if view
+                        .update(cx, |shell, cx| {
+                            shell.preview_error = Some(error);
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            self.preview_driver = Some((input, handle));
+        }
+        if let Some((input, _)) = &self.preview_driver {
+            self.preview_touched |= matches!(change, Change::Show(_));
+            self.preview_error = None;
+            input.push(change);
+        }
+    }
+
+    fn finish_close(&mut self, handle: AnyWindowHandle, cx: &mut Context<Self>) {
+        self.closing = true;
+        self.preview_driver = None;
+        let socket = self
+            .preview_touched
+            .then(|| daemon::socket_path().ok())
+            .flatten();
+        let job = cx.background_executor().spawn(async move {
+            if let Some(socket) = socket {
+                led_preview::clear(&socket).await;
+            }
+        });
+        cx.spawn(async move |_, cx| {
+            job.await;
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        })
+        .detach();
     }
 
     fn start_daemon(&mut self, cx: &mut Context<Self>) {
@@ -439,6 +558,7 @@ impl Render for Shell {
             .save_error
             .as_deref()
             .or(self.start_error.as_deref())
+            .or(self.preview_error.as_deref())
             .unwrap_or_else(|| {
                 if self.applying {
                     return "Applying…";
@@ -542,11 +662,15 @@ impl Render for Shell {
                     .on_activate(move |_, cx| {
                         let _ = preview_view.update(cx, |shell, cx| {
                             shell.preview_at = None;
+                            if shell.preview_enabled && shell.preview_touched {
+                                shell.send_preview(Change::End, cx);
+                            }
                             shell.sync_slider(cx);
                             cx.notify();
                         });
                     }),
             );
+        let preview_row = preview_row.child(div().flex_none().child(self.preview_switch.clone()));
         let editor = div()
             .id("curve-editor")
             .overflow_y_scroll()

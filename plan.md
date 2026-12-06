@@ -233,8 +233,8 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | done |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | done |
-| M5 | T5 | Inspector, Apply/Revert, LED preview | in progress |
-| M6 | T6 | Install, desktop entry, docs | to do |
+| M5 | T5 | Inspector, Apply/Revert, LED preview | done |
+| M6 | T6 | Install, desktop entry, docs | in progress |
 
 **Lanes:** M1 → M2 (daemon) and M1 → M3 → M4 → M5 (GUI) can run in parallel after T1.3. T3.5 needs T2.3. M6 needs M2 and M5.
 
@@ -475,11 +475,13 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 *Depends:* T5.4, T2.3
 - [x] A "Preview on LEDs" toggle next to the slider (off by default). While on, slider moves send `preview` (rate-limited to 20/s) and the LEDs follow; turning it off, closing the window or 5 s of silence ends the preview.
 
+*Workspace checks passed. The editor coalesces to the newest slider value and spaces requests by at least 50 ms. Toggle-off and normal window close send explicit cancellation; the daemon independently expires previews after five seconds.*
+
 ### M6 — Ship
 
 #### Epic T6: Install and docs
 
-##### T6.1 Install
+##### T6.1 Install — in progress
 *Area:* `Makefile`, `packaging/`. *Depends:* T2.5, T5.4
 - [x] `make install` builds release binaries and installs them, the unit and `trgb.desktop` (with an icon: the 16 px mark, plus a 256 px version) into `~/.local`.
 - [x] `make uninstall` removes them and stops the unit.
