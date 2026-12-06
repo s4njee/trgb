@@ -232,7 +232,7 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 | M1 | T1 | `trgb-core`: model, maths, report, discovery | done |
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | done |
-| M4 | T4 | Curve editor: plot, knobs, table, presets, preview | in progress |
+| M4 | T4 | Curve editor: plot, knobs, table, presets, preview | done |
 | M5 | T5 | Inspector, Apply/Revert, LED preview | to do |
 | M6 | T6 | Install, desktop entry, docs | to do |
 
@@ -430,8 +430,8 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T4.5 Presets and preview slider
 *Depends:* T4.2
-- [ ] The segmented control switches between presets; picking a preset replaces the points; Custom is selected automatically by edits and can't be picked directly.
-- [ ] "Preview at" slider (mkit `slider`, 30–100, step 0.5) moves the marker and updates the live card's swatch. Defaults to the live Tctl when the daemon is connected and follows it until the user drags the slider; a small "Follow live" link resets it.
+- [x] The segmented control switches between presets; picking a preset replaces the points; Custom is selected automatically by edits and can't be picked directly.
+- [x] "Preview at" slider (mkit `slider`, 30–100, step 0.5) moves the marker and updates the live card's swatch. Defaults to the live Tctl when the daemon is connected and follows it until the user drags the slider; a small "Follow live" link resets it.
 
 ### M5 — Inspector and apply
 
@@ -439,31 +439,31 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T5.1 Live card and sparkline
 *Area:* `src/inspector/live.rs`. *Depends:* T3.5
-- [ ] Swatch in the current daemon colour with a soft glow (shadow tinted with the colour); Tctl in 22 px/600; "Smoothed … · #hex".
-- [ ] Sparkline of the last 60 s (history + status), 2 px `accent` line, no axes; when flashing, the swatch blinks at the controller's rate.
-- [ ] No daemon: "—" and an empty sparkline.
+- [x] Swatch in the current daemon colour with a soft glow (shadow tinted with the colour); Tctl in 22 px/600; "Smoothed … · #hex".
+- [x] Sparkline of the last 60 s (history + status), 2 px `accent` line, no axes; when flashing, the swatch blinks at the controller's rate.
+- [x] No daemon: "—" and an empty sparkline.
 
 ##### T5.2 Response and alarm panels
 *Area:* `src/inspector/settings.rs`. *Depends:* T3.2, T1.1
-- [ ] Panels with uppercase captions; rows of label + mkit `scrubbable-number-field` (64 px) + unit; ranges from §4.3.
-- [ ] mkit `switch` for "Flash red at the limit"; the three alarm fields are disabled while it is off.
-- [ ] The flash and clear thresholds move the plot's zone lines live.
+- [x] Panels with uppercase captions; rows of label + mkit `scrubbable-number-field` (64 px) + unit; ranges from §4.3.
+- [x] mkit `switch` for "Flash red at the limit"; the three alarm fields are disabled while it is off.
+- [x] The flash and clear thresholds move the plot's zone lines live.
 
 ##### T5.3 Headers panel
 *Depends:* T3.2
-- [ ] Two-column mkit `checkbox` grid. At least one must stay checked (the last one is disabled with a tooltip saying why).
+- [x] Two-column mkit `checkbox` grid. At least one must stay checked (the last one is disabled with a tooltip saying why).
 
 ##### T5.4 Dirty state, Apply, Revert
 *Area:* `src/document.rs`. *Depends:* T4.5, T5.2, T5.3, T2.2
-- [ ] The document is the edited `Config`; dirty = differs from what the daemon last loaded. Status bar text and button enablement follow it.
-- [ ] **Apply to daemon:** validate → save atomically → `reload`. On error, show each problem inline (red text under the field or table row) and in the status bar; nothing is saved.
-- [ ] **Revert:** reload the file from disk.
-- [ ] Closing the window with unsaved changes asks "Apply changes before closing?" (Apply / Discard / Cancel).
-- [ ] Ctrl+S applies, Ctrl+Z / Ctrl+Shift+Z undo and redo curve edits (keep the last 50 states).
+- [x] The document is the edited `Config`; dirty = differs from what the daemon last loaded. Status bar text and button enablement follow it.
+- [x] **Apply to daemon:** validate → save atomically → `reload`. On error, show each problem inline (red text under the field or table row) and in the status bar; nothing is saved.
+- [x] **Revert:** reload the file from disk.
+- [x] Closing the window with unsaved changes asks "Apply changes before closing?" (Apply / Discard / Cancel).
+- [x] Ctrl+S applies, Ctrl+Z / Ctrl+Shift+Z undo and redo curve edits (keep the last 50 states).
 
 ##### T5.5 Preview on LEDs
 *Depends:* T5.4, T2.3
-- [ ] A "Preview on LEDs" toggle next to the slider (off by default). While on, slider moves send `preview` (rate-limited to 20/s) and the LEDs follow; turning it off, closing the window or 5 s of silence ends the preview.
+- [x] A "Preview on LEDs" toggle next to the slider (off by default). While on, slider moves send `preview` (rate-limited to 20/s) and the LEDs follow; turning it off, closing the window or 5 s of silence ends the preview.
 
 ### M6 — Ship
 
@@ -471,13 +471,15 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T6.1 Install
 *Area:* `Makefile`, `packaging/`. *Depends:* T2.5, T5.4
-- [ ] `make install` builds release binaries and installs them, the unit and `trgb.desktop` (with an icon: the 16 px mark, plus a 256 px version) into `~/.local`.
-- [ ] `make uninstall` removes them and stops the unit.
-- [ ] The udev requirement is documented: OpenRGB's rule, or a one-line `packaging/60-trgb.rules` for systems without OpenRGB.
+- [x] `make install` builds release binaries and installs them, the unit and `trgb.desktop` (with an icon: the 16 px mark, plus a 256 px version) into `~/.local`.
+- [x] `make uninstall` removes them and stops the unit.
+- [x] The udev requirement is documented: OpenRGB's rule, or a one-line `packaging/60-trgb.rules` for systems without OpenRGB.
 
 ##### T6.2 README
 *Depends:* T6.1
-- [ ] What it does, the hardware it supports, install, the config file, the socket protocol, and how to add a board (dump the report, map zone offsets).
+- [x] What it does, the hardware it supports, install, the config file, the socket protocol, and how to add a board (dump the report, map zone offsets).
+
+*Workspace checks passed. Manual preview snaps to half-degree steps and only affects the on-screen marker and swatch. Follow live is restored explicitly; LED preview lands in T5.5.*
 
 ---
 

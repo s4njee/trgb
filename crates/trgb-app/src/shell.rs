@@ -7,13 +7,14 @@ use gpui::{
     Render, Styled, Task, Window, div, px,
 };
 use mkit::button::{Button, Size, Variant};
-use mkit::segmented_control::SegmentedControl;
-use trgb_core::config::Config;
+use mkit::segmented_control::{SegmentedControl, ValueChanged};
+use mkit::slider::{ChangeRequested, Slider};
+use trgb_core::config::{Config, Curve, MAX_TEMP_C, MIN_TEMP_C, Preset};
 use trgb_core::engine::Engine;
 use trgb_core::protocol::{Event, Status};
 
 use crate::{
-    curve::plot::{Edit, Layout, PlotData, TempCurve},
+    curve::plot::{Edit, Layout, PlotData, TempCurve, led},
     curve::table::PointsTable,
     daemon::{self, Update},
     document::Document,
@@ -25,6 +26,8 @@ pub struct Shell {
     presets: Entity<SegmentedControl>,
     plot: Entity<TempCurve>,
     table: Entity<PointsTable>,
+    slider: Entity<Slider>,
+    preview_at: Option<f64>,
     status: Option<Status>,
     config_path: String,
     document: Document,
@@ -53,6 +56,9 @@ impl Shell {
                 cx.new(|cx| TempCurve::new(data, cx))
             },
             table: cx.new(|_| PointsTable::new(config.curve.clone())),
+            slider: cx
+                .new(|_| Slider::controlled("Preview at", vec![79.0], MIN_TEMP_C, MAX_TEMP_C, 0.5)),
+            preview_at: None,
             status: None,
             config_path,
             document: Document::new(config),
@@ -69,6 +75,29 @@ impl Shell {
         .detach();
         cx.subscribe(&shell.table, |shell, _, edit, cx| {
             shell.apply_curve_edit(*edit, cx)
+        })
+        .detach();
+        cx.subscribe(&shell.presets, |shell, _, event: &ValueChanged, cx| {
+            let preset = match event.0.as_deref() {
+                Some("quiet") => Preset::Quiet,
+                Some("balanced") => Preset::Balanced,
+                Some("aggressive") => Preset::Aggressive,
+                _ => return,
+            };
+            if let Some(curve) = Curve::from_preset(preset)
+                && shell.document.edit_curve(|current| *current = curve)
+            {
+                shell.sync_preset(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(&shell.slider, |shell, _, event: &ChangeRequested, cx| {
+            if let Some(value) = event.0.first().copied() {
+                shell.preview_at = Some(slider_temperature(value));
+                shell.sync_slider(cx);
+                cx.notify();
+            }
         })
         .detach();
         cx.observe_window_visibility(window, |shell, visibility, _, cx| {
@@ -108,6 +137,25 @@ impl Shell {
                 }
             }
         }
+    }
+
+    fn preview_temperature(&self) -> Option<f64> {
+        self.preview_at
+            .or_else(|| self.status.as_ref().and_then(|status| status.tctl))
+            .map(|t| t.clamp(MIN_TEMP_C, MAX_TEMP_C))
+    }
+
+    fn sync_slider(&self, cx: &mut Context<Self>) {
+        let value = self.preview_temperature().unwrap_or(79.0);
+        self.slider.update(cx, |slider, cx| {
+            if slider
+                .values()
+                .first()
+                .is_none_or(|old| (old - value).abs() > 0.0049)
+            {
+                slider.set_value(vec![value], cx);
+            }
+        });
     }
 
     fn sync_preset(&self, cx: &mut Context<Self>) {
@@ -163,6 +211,7 @@ impl Shell {
                 }
                 self.start_error = None;
                 self.status = Some(status);
+                self.sync_slider(cx);
             }
             Update::Event(Event::History { mut tctl }) => {
                 self.history = tctl.split_off(tctl.len().saturating_sub(60)).into();
@@ -179,6 +228,7 @@ impl Shell {
                 let had_history = !self.history.is_empty();
                 self.history.clear();
                 self.history_updated = None;
+                self.sync_slider(cx);
                 if !had_status && !had_config && !had_history {
                     return;
                 }
@@ -248,12 +298,8 @@ impl Render for Shell {
         let inspector_width = (width - 680.0).clamp(280.0, 340.0);
         let plot_width = width - inspector_width - 40.0;
         let plot_height = Layout::new(plot_width).height;
-        let data = plot_data(
-            plot_width,
-            &self.document.edited,
-            self.status.as_ref(),
-            palette,
-        );
+        let preview_temp = self.preview_temperature();
+        let data = plot_data(plot_width, &self.document.edited, preview_temp, palette);
         self.plot.update(cx, |plot, cx| plot.sync(data, cx));
         self.table
             .update(cx, |table, cx| table.sync(&self.document.edited.curve, cx));
@@ -263,6 +309,37 @@ impl Render for Shell {
             .flex_none()
             .style()
             .clone();
+        let preview_view = cx.weak_entity();
+        let preview_row = div()
+            .flex_none()
+            .h(px(32.0))
+            .flex()
+            .items_center()
+            .gap(px(9.0))
+            .text_size(px(12.0))
+            .text_color(palette.text_secondary)
+            .child(div().flex_none().child("Preview at"))
+            .child(div().flex_1().min_w_0().child(self.slider.clone()))
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(crate::assets::MONO)
+                    .child(format!("{:.1} °C", preview_temp.unwrap_or(79.0))),
+            )
+            .child(
+                Button::new("Follow live")
+                    .id(8)
+                    .variant(Variant::Link)
+                    .size(Size::Small)
+                    .disabled(self.preview_at.is_none())
+                    .on_activate(move |_, cx| {
+                        let _ = preview_view.update(cx, |shell, cx| {
+                            shell.preview_at = None;
+                            shell.sync_slider(cx);
+                            cx.notify();
+                        });
+                    }),
+            );
         let editor = div()
             .id("curve-editor")
             .overflow_y_scroll()
@@ -285,6 +362,7 @@ impl Render for Shell {
                     .text_color(palette.text_muted)
                     .child("Shape how motherboard lighting responds to CPU temperature."),
             )
+            .child(preview_row)
             .child(self.plot.clone().cached(plot_style))
             .child(self.table.clone());
         let inspector = div()
@@ -297,6 +375,11 @@ impl Render for Shell {
             .flex()
             .flex_col()
             .gap(px(8.0))
+            .child(div().size(px(56.0)).rounded(px(6.0)).bg(
+                preview_temp.map_or(palette.bg_control, |t| {
+                    led(Engine::colour_at(&self.document.edited.curve, t))
+                }),
+            ))
             .child(
                 div()
                     .text_size(px(11.0))
@@ -355,12 +438,10 @@ impl Render for Shell {
 fn plot_data(
     width: f32,
     config: &Config,
-    status: Option<&Status>,
+    preview: Option<f64>,
     palette: theme::Palette,
 ) -> PlotData {
-    let marker = status
-        .and_then(|s| s.tctl)
-        .map(|t| (t, Engine::colour_at(&config.curve, t)));
+    let marker = preview.map(|t| (t, Engine::colour_at(&config.curve, t)));
     PlotData {
         width,
         curve: config.curve.clone(),
@@ -370,5 +451,21 @@ fn plot_data(
             .alarm
             .enabled
             .then_some((config.alarm.flash_at_c, config.alarm.clear_below_c)),
+    }
+}
+
+fn slider_temperature(value: f64) -> f64 {
+    (value.clamp(MIN_TEMP_C, MAX_TEMP_C) * 2.0).round() / 2.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn manual_preview_snaps_to_half_degree_and_stays_in_plot() {
+        assert_eq!(slider_temperature(72.23), 72.0);
+        assert_eq!(slider_temperature(72.27), 72.5);
+        assert_eq!(slider_temperature(10.0), 30.0);
+        assert_eq!(slider_temperature(102.1), 100.0);
     }
 }

@@ -26,7 +26,6 @@ pub fn preset_control(preset: Preset) -> SegmentedControl {
         ],
         Some(preset_value(preset).to_owned()),
     )
-    .disabled(true)
 }
 
 pub fn render(palette: Palette, link: LinkState<'_>, presets: Entity<SegmentedControl>) -> Div {
