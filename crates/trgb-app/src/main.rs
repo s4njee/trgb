@@ -1,5 +1,4 @@
 mod instance;
-mod shell;
 
 use std::process::ExitCode;
 
@@ -8,7 +7,8 @@ use gpui::{
 };
 
 use crate::instance::Launch;
-use crate::shell::Shell;
+use trgb_app::shell::Shell;
+use trgb_app::theme::{self, ThemeChoice};
 
 fn main() -> ExitCode {
     let (primary, requests) = match instance::claim() {
@@ -37,6 +37,7 @@ fn main() -> ExitCode {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             cx.bind_keys(mkit::text_field::default_key_bindings());
+            let choice = ThemeChoice::from_env();
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
@@ -51,7 +52,17 @@ fn main() -> ExitCode {
                 app_id: Some("trgb".into()),
                 ..Default::default()
             };
-            let window = match cx.open_window(options, |_, cx| cx.new(|_| Shell)) {
+            let window = match cx.open_window(options, |window, cx| {
+                theme::apply(choice, window.appearance(), cx);
+                if choice == ThemeChoice::System {
+                    window
+                        .observe_window_appearance(move |window, cx| {
+                            theme::apply(choice, window.appearance(), cx);
+                        })
+                        .detach();
+                }
+                cx.new(|_| Shell)
+            }) {
                 Ok(window) => window,
                 Err(error) => {
                     eprintln!("trgb: could not open the editor: {error}");

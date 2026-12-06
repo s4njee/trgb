@@ -1,0 +1,29 @@
+{
+  "colors": {
+    "bg/app": "#f7f8fa",
+    "bg/desktop-toolbar": "#f0f2f6",
+    "bg/panel": "#ffffff",
+    "bg/chrome": "#eff1f5",
+    "bg/row-alt": "#f3f5f8",
+    "bg/elevated": "#ffffff",
+    "bg/control": "#ffffff",
+    "bg/control-active": "#e8ebf0",
+    "bg/track": "#dfe3ea",
+    "border/default": "#d8dce3",
+    "border/strong": "#aeb5c2",
+    "border/subtle": "#e6e9ee",
+    "text/primary": "#17191f",
+    "text/secondary": "#414853",
+    "text/muted": "#5b6270",
+    "text/dim": "#676f7d",
+    "accent": "#f59e0b",
+    "accent/text": "#9a5b00",
+    "text/on-accent": "#0b0c0d",
+    "focus-ring": "#9a5b00",
+    "accent/alternate-green": "#16834a",
+    "status/error": "#c33030",
+    "status/warn": "#9a5b00",
+    "status/stopped": "#676f7d",
+    "state/disabled": "#858b96"
+  }
+}

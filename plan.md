@@ -364,10 +364,12 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T3.2 Theme from Blackbird tokens
 *Area:* `design/tokens.json`, `scripts/gen_tokens.py`, `src/theme.rs`. *Depends:* T3.1
-- [ ] Copy the Blackbird design system's `tokens.json` (dark and light) into `design/`.
-- [ ] `gen_tokens.py` writes `theme/tokens.rs` (one `const` per token used, both themes), like blackbird's `scripts/gen_tokens.py`.
-- [ ] `Palette` + `AppTheme` global and `AppTheme::mkit()` so mkit components pick up Blackbird colours (blackbird's `theme.rs`, `from_mkit` and `mkit()` show the mapping). Accent = amber (§3.2 note).
-- [ ] Dark by default; follows the system appearance if set to System.
+- [x] Copy the Blackbird design system's `tokens.json` into `design/`. *The available local export has no light mode. The light palette adapts the same mkit Light theme used by Blackbird, with trgb’s amber accent. See `design/README.md`.*
+- [x] `gen_tokens.py` writes `theme/tokens.rs` (one `const` per token used, both themes), like blackbird's `scripts/gen_tokens.py`.
+- [x] `Palette` + `AppTheme` global and `AppTheme::mkit()` so mkit components pick up Blackbird colours (blackbird's `theme.rs`, `from_mkit` and `mkit()` show the mapping). Accent = amber (§3.2 note).
+- [x] Dark by default. Set `TRGB_THEME=system` before launching to follow changes in system appearance, or `TRGB_THEME=light` to force light mode.
+
+*All §0.1 checks and the generated-file freshness check passed. Theme selection, shared amber colours and focus mapping have unit coverage. The remote mockup remains unavailable without sign-in.*
 
 ##### T3.3 Fonts
 *Depends:* T3.1
