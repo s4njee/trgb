@@ -422,9 +422,11 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T4.4 Points table
 *Area:* `src/curve/table.rs`. *Depends:* T4.1
-- [ ] Columns, sizes and zebra as §3.2; colour name (Green, Lime, Yellow, Orange, Red) and hex in Plex Mono.
-- [ ] Remove button per row (disabled at 2 points), Add point (disabled at 8 or when no gap can fit another point).
-- [ ] TCTL and HUE cells are editable with mkit `scrubbable-number-field` on double-click, clamped as dragging is.
+- [x] Columns, sizes and zebra as §3.2; colour name (Green, Lime, Yellow, Orange, Red) and hex in Plex Mono.
+- [x] Remove button per row (disabled at 2 points), Add point (disabled at 8 or when no gap can fit another point).
+- [x] TCTL and HUE cells are editable with mkit `scrubbable-number-field` on double-click, clamped as dragging is.
+
+*Workspace checks passed. Double-click or Enter opens a numeric editor; the same shared curve rules clamp committed values. Table swatches include names and exact hex.*
 
 ##### T4.5 Presets and preview slider
 *Depends:* T4.2

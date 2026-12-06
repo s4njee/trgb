@@ -1,3 +1,4 @@
+use gpui::StatefulInteractiveElement;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use trgb_core::protocol::{Event, Status};
 
 use crate::{
     curve::plot::{Edit, Layout, PlotData, TempCurve},
+    curve::table::PointsTable,
     daemon::{self, Update},
     document::Document,
     status_bar::{self, LinkState},
@@ -22,6 +24,7 @@ use crate::{
 pub struct Shell {
     presets: Entity<SegmentedControl>,
     plot: Entity<TempCurve>,
+    table: Entity<PointsTable>,
     status: Option<Status>,
     config_path: String,
     document: Document,
@@ -49,6 +52,7 @@ impl Shell {
                 let data = plot_data(860.0, &config, None, theme::palette(cx));
                 cx.new(|cx| TempCurve::new(data, cx))
             },
+            table: cx.new(|_| PointsTable::new(config.curve.clone())),
             status: None,
             config_path,
             document: Document::new(config),
@@ -59,33 +63,12 @@ impl Shell {
             start_error: None,
             _start_job: None,
         };
-        cx.subscribe(&shell.plot, |shell, _, edit, cx| match *edit {
-            Edit::BeginDrag => shell.document.begin_curve_gesture(),
-            Edit::EndDrag => shell.document.end_curve_gesture(),
-            Edit::Remove(i) => {
-                if shell.document.edit_curve(|curve| {
-                    curve.remove(i);
-                }) {
-                    shell.sync_preset(cx);
-                    cx.notify();
-                }
-            }
-            Edit::Add => {
-                if shell.document.edit_curve(|curve| {
-                    curve.insert_midpoint();
-                }) {
-                    shell.sync_preset(cx);
-                    cx.notify();
-                }
-            }
-            Edit::Move(i, t, h) => {
-                if shell.document.edit_curve(|curve| {
-                    curve.move_point(i, t, h);
-                }) {
-                    shell.sync_preset(cx);
-                    cx.notify();
-                }
-            }
+        cx.subscribe(&shell.plot, |shell, _, edit, cx| {
+            shell.apply_curve_edit(*edit, cx)
+        })
+        .detach();
+        cx.subscribe(&shell.table, |shell, _, edit, cx| {
+            shell.apply_curve_edit(*edit, cx)
         })
         .detach();
         cx.observe_window_visibility(window, |shell, visibility, _, cx| {
@@ -94,6 +77,37 @@ impl Shell {
         .detach();
         shell.watch_while_visible(window.is_visible(), cx);
         shell
+    }
+
+    fn apply_curve_edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
+        match edit {
+            Edit::BeginDrag => self.document.begin_curve_gesture(),
+            Edit::EndDrag => self.document.end_curve_gesture(),
+            Edit::Remove(i) => {
+                if self.document.edit_curve(|curve| {
+                    curve.remove(i);
+                }) {
+                    self.sync_preset(cx);
+                    cx.notify();
+                }
+            }
+            Edit::Add => {
+                if self.document.edit_curve(|curve| {
+                    curve.insert_midpoint();
+                }) {
+                    self.sync_preset(cx);
+                    cx.notify();
+                }
+            }
+            Edit::Move(i, t, h) => {
+                if self.document.edit_curve(|curve| {
+                    curve.move_point(i, t, h);
+                }) {
+                    self.sync_preset(cx);
+                    cx.notify();
+                }
+            }
+        }
     }
 
     fn sync_preset(&self, cx: &mut Context<Self>) {
@@ -241,6 +255,8 @@ impl Render for Shell {
             palette,
         );
         self.plot.update(cx, |plot, cx| plot.sync(data, cx));
+        self.table
+            .update(cx, |table, cx| table.sync(&self.document.edited.curve, cx));
         let plot_style = div()
             .w_full()
             .h(px(plot_height))
@@ -248,6 +264,8 @@ impl Render for Shell {
             .style()
             .clone();
         let editor = div()
+            .id("curve-editor")
+            .overflow_y_scroll()
             .flex_1()
             .min_w_0()
             .px(px(20.0))
@@ -267,7 +285,8 @@ impl Render for Shell {
                     .text_color(palette.text_muted)
                     .child("Shape how motherboard lighting responds to CPU temperature."),
             )
-            .child(self.plot.clone().cached(plot_style));
+            .child(self.plot.clone().cached(plot_style))
+            .child(self.table.clone());
         let inspector = div()
             .flex_none()
             .w(px(inspector_width))

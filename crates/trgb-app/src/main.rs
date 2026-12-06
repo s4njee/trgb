@@ -44,6 +44,7 @@ fn main() -> ExitCode {
             cx.bind_keys(mkit::text_field::default_key_bindings());
             cx.bind_keys(mkit::segmented_control::default_key_bindings());
             cx.bind_keys(mkit::button::default_key_bindings());
+            cx.bind_keys(mkit::scrubbable_number_field::default_key_bindings());
             let choice = ThemeChoice::from_env();
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
