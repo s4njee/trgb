@@ -4,5 +4,8 @@ pub mod alarm;
 pub mod colour;
 pub mod config;
 pub mod curve;
+pub mod device;
 pub mod engine;
 pub mod filter;
+pub mod mystic185;
+pub mod sensor;

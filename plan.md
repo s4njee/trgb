@@ -226,7 +226,7 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 | Milestone | Epic | Goal | Status |
 |---|---|---|---|
 | M0 | T0 | Workspace, toolchain, git | done |
-| M1 | T1 | `trgb-core`: model, maths, report, discovery | in progress |
+| M1 | T1 | `trgb-core`: model, maths, report, discovery | done |
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | to do |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | to do |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | to do |
@@ -291,11 +291,13 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 ##### T1.5 Sensor and device discovery, report encoding
 *Area:* `sensor.rs`, `device.rs`, `mystic185.rs`, `scripts/dump_report.py`. *Depends:* T1.1
-- [ ] Find k10temp `temp1_input` by hwmon `name`; read it with `pread` on a held fd.
-- [ ] Find the hidraw node by `HID_ID`; open it; `get_report()` / `set_report()` via `HIDIOCGFEATURE`/`HIDIOCSFEATURE` (`libc` or `nix`).
-- [ ] `Mystic185::paint(&mut [u8; 185], headers, effect, rgb)` with a zone table for MS-7D78 (§2); forces byte 184 to 0. A board table keyed by product id, so other boards can be added later.
-- [ ] Unit tests on a captured report (the dump in §2): painting changes only the expected bytes.
-- [ ] `dump_report.py` prints the report as offset-labelled hex.
+- [x] Find k10temp `temp1_input` by hwmon `name`; read it with `pread` on a held fd.
+- [x] Find the hidraw node by `HID_ID`; open it; `get_report()` / `set_report()` via `HIDIOCGFEATURE`/`HIDIOCSFEATURE` (`nix`).
+- [x] `Mystic185::paint(&mut [u8; 185], headers, effect, rgb)` with a zone table for MS-7D78 (§2); forces byte 184 to 0. A board table keyed by product id, so other boards can be added later.
+- [x] Unit tests on a [captured report](crates/trgb-core/tests/fixtures/ms-7d78-report.hex): painting changes only the expected bytes.
+- [x] `dump_report.py` prints the report as offset-labelled hex.
+
+*All §0.1 checks passed. The read-only live test observed 64.000 °C and a 185-byte `0x52` report at `/dev/hidraw3`. The C prototype remained the only writer. Daemon write latency, CPU and RSS are deferred to T2.6.*
 
 ### M2 — Daemon
 
