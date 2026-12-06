@@ -1,0 +1,12 @@
+[Unit]
+Description=CPU temperature on motherboard RGB headers
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/trgb
+Restart=on-failure
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=default.target

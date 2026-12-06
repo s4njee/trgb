@@ -1,0 +1,15 @@
+[workspace]
+members = ["crates/trgb-core", "crates/trgbd", "crates/trgb-app"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.98.0"
+
+[workspace.dependencies]
+trgb-core = { path = "crates/trgb-core" }
+
+# Blackbird GUI pins (ADR-0001). The GUI shell will opt into these in T3.1.
+gpui = { package = "gpui-pre", version = "=0.3.5" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.5", features = ["wayland", "x11", "font-kit"] }
+mkit = { git = "https://github.com/s4njee/mkit", rev = "7d4511a3ae6948ce02e08ed507cc84eab6f2b1ad", default-features = false }
