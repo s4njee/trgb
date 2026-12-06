@@ -379,8 +379,10 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T3.4 Toolbar and status bar
 *Area:* `src/toolbar.rs`, `src/status_bar.rs`. *Depends:* T3.2
-- [ ] Layout, sizes and colours as §3.2. Preset control, Revert and Apply are present but wired in M4/M5.
-- [ ] Status dot states: connected (green, "MSI Mystic Light · hidraw3"), controller lost (amber, "Controller not found"), no daemon (grey, "Daemon not running").
+- [x] Layout, sizes and colours as §3.2. Preset control, Revert and Apply are present but wired in M4/M5.
+- [x] Status dot states: connected (green, "MSI Mystic Light · hidraw3"), controller lost (amber, "Controller not found"), no daemon (grey, "Daemon not running").
+
+*All §0.1 checks passed. Unit tests verify the three indicator labels. The remote artboard was unavailable, so layout dimensions and colours follow §3.2.*
 
 ##### T3.5 Daemon link
 *Area:* `src/daemon.rs`. *Depends:* T2.3, T3.1
