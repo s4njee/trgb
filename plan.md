@@ -373,7 +373,9 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T3.3 Fonts
 *Depends:* T3.1
-- [ ] Embed IBM Plex Sans (400/500/600) and IBM Plex Mono (400/500) and load them at startup, as blackbird's `assets.rs` `load_fonts` does. Add their OFL notices to `THIRD_PARTY_NOTICES.md`.
+- [x] Embed IBM Plex Sans (400/500/600) and IBM Plex Mono (400/500) and load them at startup, as blackbird's `assets.rs` `load_fonts` does. Add their OFL notices to `THIRD_PARTY_NOTICES.md`.
+
+*All §0.1 checks passed, asset tests validated all five embedded TrueType files, and Fontconfig confirmed the family and style names. The shell inherits Plex Sans; the theme exposes Plex Mono for measurements and paths.*
 
 ##### T3.4 Toolbar and status bar
 *Area:* `src/toolbar.rs`, `src/status_bar.rs`. *Depends:* T3.2

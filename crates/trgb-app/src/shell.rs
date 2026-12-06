@@ -1,4 +1,4 @@
-use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px};
+use gpui::{Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window, div, px};
 
 use crate::theme;
 
@@ -13,9 +13,15 @@ impl Render for Shell {
             .flex_col()
             .bg(p.bg_app)
             .text_color(p.text_primary)
+            .font_family(crate::assets::SANS)
             .p(px(20.0))
             .gap(px(6.0))
-            .child(div().text_size(px(14.0)).child("Temperature curve"))
+            .child(
+                div()
+                    .text_size(px(14.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Temperature curve"),
+            )
             .child(
                 div()
                     .text_size(px(12.0))

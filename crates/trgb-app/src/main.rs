@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::instance::Launch;
+use trgb_app::assets::{self, Assets};
 use trgb_app::shell::Shell;
 use trgb_app::theme::{self, ThemeChoice};
 
@@ -34,8 +35,12 @@ fn main() -> ExitCode {
 
     let _primary = primary;
     gpui_platform::application()
+        .with_assets(Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            if let Err(error) = assets::load_fonts(cx) {
+                eprintln!("trgb: could not load the bundled Plex fonts: {error}");
+            }
             cx.bind_keys(mkit::text_field::default_key_bindings());
             let choice = ThemeChoice::from_env();
             let options = WindowOptions {
