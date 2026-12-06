@@ -415,8 +415,10 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 
 ##### T4.3 Knobs: keyboard and accessibility
 *Depends:* T4.2
-- [ ] Each knob is focusable, in order; arrows/Shift+arrows/Delete/`+` as in §3.3; focus ring 2 px `focus-ring`.
-- [ ] Accessible names as in §5.
+- [x] Each knob is focusable, in order; arrows/Shift+arrows/Delete/`+` as in §3.3; focus ring 2 px `focus-ring`.
+- [x] Accessible names as in §5.
+
+*Workspace checks passed, including normal/Shift nudge and plus-key mapping. Knobs have ordered focus handles, a 2 px focus ring and named accessibility slider nodes.*
 
 ##### T4.4 Points table
 *Area:* `src/curve/table.rs`. *Depends:* T4.1

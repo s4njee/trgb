@@ -4,8 +4,9 @@ use gpui::{
     PathBuilder, Pixels, Render, Rgba, Styled, Window, canvas, div, fill, point, px, quad, rgb,
     size,
 };
-use trgb_core::colour::heat_to_rgb;
-use trgb_core::config::{Curve, MAX_TEMP_C, MIN_TEMP_C};
+use gpui::{FocusHandle, InteractiveElement, Keystroke, Role, StatefulInteractiveElement};
+use trgb_core::colour::{MAX_HUE_DEG, heat_to_hue, heat_to_rgb};
+use trgb_core::config::{Curve, MAX_POINTS, MAX_TEMP_C, MIN_TEMP_C, Point};
 use trgb_core::engine::Engine;
 
 use crate::theme::Palette;
@@ -67,6 +68,7 @@ pub struct PlotData {
 pub struct TempCurve {
     data: PlotData,
     drag: Option<Drag>,
+    focus: Vec<FocusHandle>,
 }
 
 #[derive(Clone, Copy)]
@@ -81,13 +83,22 @@ pub enum Edit {
     BeginDrag,
     Move(usize, f64, f64),
     EndDrag,
+    Remove(usize),
+    Add,
 }
 
 impl EventEmitter<Edit> for TempCurve {}
 
 impl TempCurve {
-    pub fn new(data: PlotData) -> Self {
-        Self { data, drag: None }
+    pub fn new(data: PlotData, cx: &mut Context<Self>) -> Self {
+        let focus = (0..MAX_POINTS)
+            .map(|_| cx.focus_handle().tab_index(0).tab_stop(true))
+            .collect();
+        Self {
+            data,
+            drag: None,
+            focus,
+        }
     }
 
     pub fn sync(&mut self, data: PlotData, cx: &mut Context<Self>) {
@@ -97,10 +108,18 @@ impl TempCurve {
         }
     }
 
-    fn start_drag(&mut self, l: Layout, x: f32, y: f32, cx: &mut Context<Self>) -> bool {
+    fn start_drag(
+        &mut self,
+        l: Layout,
+        x: f32,
+        y: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(drag) = hit_knob(&self.data.curve, l, x, y) else {
             return false;
         };
+        window.focus(&self.focus[drag.index], cx);
         if self.drag.replace(drag).is_none() {
             cx.emit(Edit::BeginDrag);
         }
@@ -114,6 +133,28 @@ impl TempCurve {
             cx.notify();
         }
     }
+}
+
+fn keyboard_edit(key: &Keystroke, index: usize, point: Point) -> Option<Edit> {
+    let m = key.modifiers;
+    if m.control || m.alt || m.platform || m.function {
+        return None;
+    }
+    let (t, h) = if m.shift {
+        (5.0, 10.0 / MAX_HUE_DEG)
+    } else {
+        (0.5, 1.0 / MAX_HUE_DEG)
+    };
+    Some(match key.key.as_str() {
+        "left" => Edit::Move(index, point.tctl_c - t, point.heat),
+        "right" => Edit::Move(index, point.tctl_c + t, point.heat),
+        "up" => Edit::Move(index, point.tctl_c, point.heat + h),
+        "down" => Edit::Move(index, point.tctl_c, point.heat - h),
+        "delete" => Edit::Remove(index),
+        "+" | "plus" => Edit::Add,
+        _ if key.key_char.as_deref() == Some("+") => Edit::Add,
+        _ => return None,
+    })
 }
 
 fn hit_knob(curve: &Curve, l: Layout, x: f32, y: f32) -> Option<Drag> {
@@ -161,6 +202,7 @@ impl Render for TempCurve {
         let l = Layout::new(d.width);
         let thresholds = d.thresholds;
         let marker = d.marker;
+        let knobs = d.curve.points.clone();
         let centers: Vec<_> = d
             .curve
             .points
@@ -168,6 +210,7 @@ impl Render for TempCurve {
             .map(|knob| (l.x(knob.tctl_c), l.y(knob.heat)))
             .collect();
         let weak = cx.weak_entity();
+        let key_view = weak.clone();
         let dragging = self.drag.is_some();
         let mut root = div()
             .relative()
@@ -200,7 +243,7 @@ impl Render for TempCurve {
                             window.set_window_cursor_style(CursorStyle::ClosedHand);
                         }
                         let down = weak.clone();
-                        window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                             if phase.capture()
                                 && event.button == MouseButton::Left
                                 && bounds.contains(&event.position)
@@ -212,6 +255,7 @@ impl Render for TempCurve {
                                             l,
                                             f32::from(local.x),
                                             f32::from(local.y),
+                                            window,
                                             cx,
                                         )
                                     })
@@ -297,6 +341,27 @@ impl Render for TempCurve {
                     .text_size(px(10.0))
                     .child(format!("{temp:.1}°")),
             );
+        }
+        for (index, knob) in knobs.into_iter().enumerate() {
+            let view = key_view.clone();
+            root = root.child(div().id(("curve-knob",index)).absolute()
+                .left(px(l.x(knob.tctl_c)-10.0)).top(px(l.y(knob.heat)-10.0)).size(px(20.0))
+                .rounded_full().track_focus(&self.focus[index]).role(Role::Slider)
+                .aria_label(format!("Point {}: {:.1} °C, {:.0}° hue",index+1,knob.tctl_c,heat_to_hue(knob.heat)))
+                .aria_description("Left and right adjust temperature. Up and down adjust heat. Shift makes larger steps. Delete removes this point.")
+                .aria_numeric_value(knob.tctl_c).aria_min_numeric_value(MIN_TEMP_C).aria_max_numeric_value(MAX_TEMP_C)
+                .focus(|style|style.border_2().border_color(palette.focus_ring))
+                .on_key_down(move |event,window,cx| {
+                    if let Some(edit)=keyboard_edit(&event.keystroke,index,knob) {
+                        let _=view.update(cx,|plot,cx| {
+                            if matches!(edit,Edit::Remove(i) if i+1==plot.data.curve.points.len() && i>=2) {
+                                window.focus(&plot.focus[index-1],cx);
+                            }
+                            cx.emit(edit);
+                        });
+                        cx.stop_propagation();
+                    }
+                }));
         }
         root
     }
@@ -434,6 +499,27 @@ mod tests {
         assert_eq!(cells[0].0, 44.0);
         assert_eq!(cells[70].1, 844.0);
         assert!(cells.windows(2).all(|pair| pair[0].1 == pair[1].0));
+    }
+
+    #[test]
+    fn shifted_and_plain_nudges_follow_the_axes() {
+        let mut key = Keystroke {
+            key: "left".into(),
+            ..Default::default()
+        };
+        let point = Point::new(79.0, 0.5);
+        assert!(matches!(
+            keyboard_edit(&key, 1, point),
+            Some(Edit::Move(1, 78.5, 0.5))
+        ));
+        key.modifiers.shift = true;
+        assert!(matches!(
+            keyboard_edit(&key, 1, point),
+            Some(Edit::Move(1, 74.0, 0.5))
+        ));
+        key.key = "=".into();
+        key.key_char = Some("+".into());
+        assert!(matches!(keyboard_edit(&key, 1, point), Some(Edit::Add)));
     }
 
     #[test]

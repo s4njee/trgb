@@ -2,8 +2,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AppContext, Context, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Task,
-    Window, div, px,
+    AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, Styled, Task, Window, div, px,
 };
 use mkit::button::{Button, Size, Variant};
 use mkit::segmented_control::SegmentedControl;
@@ -47,7 +47,7 @@ impl Shell {
             presets: cx.new(|_| toolbar::preset_control(config.curve.preset)),
             plot: {
                 let data = plot_data(860.0, &config, None, theme::palette(cx));
-                cx.new(|_| TempCurve::new(data))
+                cx.new(|cx| TempCurve::new(data, cx))
             },
             status: None,
             config_path,
@@ -62,6 +62,22 @@ impl Shell {
         cx.subscribe(&shell.plot, |shell, _, edit, cx| match *edit {
             Edit::BeginDrag => shell.document.begin_curve_gesture(),
             Edit::EndDrag => shell.document.end_curve_gesture(),
+            Edit::Remove(i) => {
+                if shell.document.edit_curve(|curve| {
+                    curve.remove(i);
+                }) {
+                    shell.sync_preset(cx);
+                    cx.notify();
+                }
+            }
+            Edit::Add => {
+                if shell.document.edit_curve(|curve| {
+                    curve.insert_midpoint();
+                }) {
+                    shell.sync_preset(cx);
+                    cx.notify();
+                }
+            }
             Edit::Move(i, t, h) => {
                 if shell.document.edit_curve(|curve| {
                     curve.move_point(i, t, h);
@@ -277,6 +293,21 @@ impl Render for Shell {
 
         div()
             .size_full()
+            .on_key_down(|event, window, cx| {
+                let key = &event.keystroke;
+                if key.key == "tab"
+                    && !key.modifiers.control
+                    && !key.modifiers.alt
+                    && !key.modifiers.platform
+                {
+                    if key.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
             .flex()
             .flex_col()
             .bg(palette.bg_app)
