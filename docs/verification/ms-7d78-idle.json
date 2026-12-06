@@ -1,0 +1,14 @@
+{
+  "phase": "idle",
+  "elapsed_s": 600.001,
+  "load_workers": 0,
+  "cpu_percent_one_core": 0.0883,
+  "rss_peak_kib": 2456,
+  "threads_peak": 1,
+  "hid_writes": 2906,
+  "writes_per_s": 4.8433,
+  "consecutive_duplicate_writes": 0,
+  "tctl_min_c": 81.625,
+  "tctl_max_c": 90.875,
+  "budget_pass": true
+}

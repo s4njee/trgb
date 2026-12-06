@@ -1,6 +1,6 @@
 # ADR 0003 — Rust daemon and shared core
 
-**Status:** Proposed, pending T2.6 parity and resource verification
+**Status:** Accepted (T2.6 replay parity and resource verification passed)
 
 **Date:** 2026-12-06
 

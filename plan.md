@@ -345,11 +345,13 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 ##### T2.6 Parity and budget sign-off — in progress
 *Depends:* T2.1–T2.3
 - [x] Run the C prototype and trgbd side by side in dry-run mode against the same Tctl trace (record 2 minutes of `temp1_input` including a load step; feed it through `-n --replay FILE`). Colours match to ±1 per channel.
-- [ ] Measure over 10 minutes idle and 10 minutes under load: CPU (`/proc/PID/stat` utime+stime), RSS, writes/s. Record the numbers here. Meet §5.
+- [x] Measure over 10 minutes idle and 10 minutes under load: CPU (`/proc/PID/stat` utime+stime), RSS, writes/s. Record the numbers here. Meet §5.
 - [ ] Check by eye that a write doesn't flicker the LEDs. If it does, note it, and try writing only when the colour changes by ≥ 2 per channel.
 - [ ] ADR-0003 status → Accepted; delete `prototype/` from the default install path (keep the folder in git).
 
 *The [1200-sample physical trace](docs/verification/ms-7d78-120s.trace) covered 74.375–87.375 °C with a four-worker CPU load step. Both programs matched exactly on all RGB channels and effects. A separate 22-sample synthetic overheat trace matched through static → flashing → static. Reproduce parity with `python3 -I scripts/verify_daemon.py compare docs/verification/ms-7d78-120s.trace` after building both binaries.*
+
+*Resource sign-off: [idle without load workers](docs/verification/ms-7d78-idle.json) measured 0.0883% of one core, 2,456 KiB peak RSS, and 4.8433 HID writes/s. [Four-worker load](docs/verification/ms-7d78-load.json) measured 0.0883%, 2,824 KiB, and 5.2283 writes/s. Both were 600-second runs with one daemon thread and no consecutive duplicate reports. The idle run was a live desktop run, not a cooled or otherwise isolated system. Feature-report read-back verifies the enabled zones are written, but does not measure optical flicker.*
 
 ### M3 — GUI shell
 
