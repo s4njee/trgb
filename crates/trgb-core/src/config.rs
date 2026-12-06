@@ -46,20 +46,6 @@ pub struct Curve {
     pub points: Vec<Point>,
 }
 
-impl Default for Curve {
-    fn default() -> Self {
-        Self {
-            preset: Preset::Balanced,
-            points: [
-                Point::new(70.0, 0.0),
-                Point::new(79.0, 0.5),
-                Point::new(88.0, 1.0),
-            ]
-            .to_vec(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {

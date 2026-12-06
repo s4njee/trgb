@@ -106,7 +106,7 @@ One window, default 1240×780, minimum 960×640.
 
 - **Dragging a knob** moves it in 0.5 °C and 1° hue steps, clamped between its neighbours (±1 °C) and to 30–100 °C. It sets the preset to Custom.
 - **Keyboard:** Tab focuses knobs in order. Arrows nudge (←/→ 0.5 °C, ↑/↓ 1° hue; with Shift 5 °C / 10°). Delete removes the point (not below 2). `+` adds a point.
-- **Add point** splits the widest gap at its midpoint. Disabled at 8 points.
+- **Add point** splits the widest gap at its midpoint. Disabled at 8 points or if no gap can fit another point with 1 °C on either side.
 - **Preview slider:** moves the marker and the live card's swatch on screen only. The LEDs follow only if "Preview on LEDs" is on (T5.5, off by default).
 - **Revert** goes back to the config the daemon is running. **Apply to daemon** validates, writes the config and tells the daemon to reload. Both are disabled while nothing has changed.
 - **Live data** (live card, sparkline, writes/s, daemon dot) comes from the daemon's socket (§4.3). Without a daemon: dot grey "Daemon not running", live card shows "—", a **Start daemon** button in the status bar runs `systemctl --user start trgbd`.
@@ -267,9 +267,11 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 
 ##### T1.2 Curve and colour
 *Area:* `curve.rs`, `colour.rs`. *Depends:* T1.1
-- [ ] `Curve::heat_at(tctl)`, presets from §3.1, `heat_to_rgb(heat) -> [u8; 3]`.
-- [ ] Golden tests for Balanced: ≤70 → `#00FF00`, 79 → `#FFFF00`, 85 → `#FF5500`, ≥88 → `#FF0000` (match the C prototype's output to ±1 per channel).
-- [ ] `Curve::insert_midpoint()`, `remove(i)`, `move_point(i, t, heat)` with the clamping rules in §3.3, so the GUI never holds an invalid curve.
+- [x] `Curve::heat_at(tctl)`, presets from §3.1, `heat_to_rgb(heat) -> [u8; 3]`.
+- [x] Golden tests for Balanced: ≤70 → `#00FF00`, 79 → `#FFFF00`, 85 → `#FF5500`, ≥88 → `#FF0000` (match the C prototype's output to ±1 per channel).
+- [x] `Curve::insert_midpoint()`, `remove(i)`, `move_point(i, t, heat)` with the clamping rules in §3.3, so the GUI never holds an invalid curve.
+
+*All §0.1 checks passed, including 701 temperatures compared with the C colour formula and tests for edit limits. Daemon resource measurements are deferred to T2.6.*
 
 ##### T1.3 Smoothing and alarm
 *Area:* `filter.rs`, `alarm.rs`. *Depends:* T1.1
@@ -384,7 +386,7 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 ##### T4.4 Points table
 *Area:* `src/curve/table.rs`. *Depends:* T4.1
 - [ ] Columns, sizes and zebra as §3.2; colour name (Green, Lime, Yellow, Orange, Red) and hex in Plex Mono.
-- [ ] Remove button per row (disabled at 2 points), Add point (disabled at 8).
+- [ ] Remove button per row (disabled at 2 points), Add point (disabled at 8 or when no gap can fit another point).
 - [ ] TCTL and HUE cells are editable with mkit `scrubbable-number-field` on double-click, clamped as dragging is.
 
 ##### T4.5 Presets and preview slider
