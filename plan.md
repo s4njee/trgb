@@ -233,7 +233,7 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 | M2 | T2 | `trgbd`: Rust daemon at parity with the C prototype, socket, packaging | in progress |
 | M3 | T3 | GUI shell: window, theme, toolbar, status bar, daemon link | done |
 | M4 | T4 | Curve editor: plot, knobs, table, presets, preview | done |
-| M5 | T5 | Inspector, Apply/Revert, LED preview | to do |
+| M5 | T5 | Inspector, Apply/Revert, LED preview | in progress |
 | M6 | T6 | Install, desktop entry, docs | to do |
 
 **Lanes:** M1 → M2 (daemon) and M1 → M3 → M4 → M5 (GUI) can run in parallel after T1.3. T3.5 needs T2.3. M6 needs M2 and M5.
@@ -444,6 +444,8 @@ The listener is nonblocking and uses the same `poll()` as the tick timer. With n
 - [x] Swatch in the current daemon colour with a soft glow (shadow tinted with the colour); Tctl in 22 px/600; "Smoothed … · #hex".
 - [x] Sparkline of the last 60 s (history + status), 2 px `accent` line, no axes; when flashing, the swatch blinks at the controller's rate.
 - [x] No daemon: "—" and an empty sparkline.
+
+*Workspace checks passed. The swatch has a 1 Hz visual warning and a text label. The actual hardware flash period is not exposed by daemon telemetry and was not measured; the UI cadence is an approximation and respects reduced motion.*
 
 ##### T5.2 Response and alarm panels
 *Area:* `src/inspector/settings.rs`. *Depends:* T3.2, T1.1

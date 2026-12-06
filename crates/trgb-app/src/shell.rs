@@ -14,10 +14,11 @@ use trgb_core::engine::Engine;
 use trgb_core::protocol::{Event, Status};
 
 use crate::{
-    curve::plot::{Edit, Layout, PlotData, TempCurve, led},
+    curve::plot::{Edit, Layout, PlotData, TempCurve},
     curve::table::PointsTable,
     daemon::{self, Update},
     document::Document,
+    inspector::live,
     status_bar::{self, LinkState},
     theme, toolbar,
 };
@@ -262,14 +263,6 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
         let link = LinkState::from_status(self.status.as_ref());
-        let tctl = self
-            .status
-            .as_ref()
-            .and_then(|status| status.tctl)
-            .map_or_else(
-                || "—".to_owned(),
-                |temperature| format!("{temperature:.1} °C"),
-            );
         let note = self.start_error.as_deref().unwrap_or_else(|| {
             if self.document.dirty() {
                 "Unsaved changes"
@@ -299,7 +292,17 @@ impl Render for Shell {
         let plot_width = width - inspector_width - 40.0;
         let plot_height = Layout::new(plot_width).height;
         let preview_temp = self.preview_temperature();
-        let data = plot_data(plot_width, &self.document.edited, preview_temp, palette);
+        let mut data = plot_data(plot_width, &self.document.edited, preview_temp, palette);
+        if self.preview_at.is_none()
+            && let Some((_, rgb)) = &mut data.marker
+            && let Some(actual) = self
+                .status
+                .as_ref()
+                .and_then(|status| status.rgb.as_deref())
+                .and_then(live::parse_hex)
+        {
+            *rgb = actual;
+        }
         self.plot.update(cx, |plot, cx| plot.sync(data, cx));
         self.table
             .update(cx, |table, cx| table.sync(&self.document.edited.curve, cx));
@@ -366,6 +369,8 @@ impl Render for Shell {
             .child(self.plot.clone().cached(plot_style))
             .child(self.table.clone());
         let inspector = div()
+            .id("trgb-inspector")
+            .overflow_y_scroll()
             .flex_none()
             .w(px(inspector_width))
             .bg(palette.bg_row_alt)
@@ -374,24 +379,14 @@ impl Render for Shell {
             .p(px(16.0))
             .flex()
             .flex_col()
-            .gap(px(8.0))
-            .child(div().size(px(56.0)).rounded(px(6.0)).bg(
-                preview_temp.map_or(palette.bg_control, |t| {
-                    led(Engine::colour_at(&self.document.edited.curve, t))
-                }),
-            ))
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(palette.text_muted)
-                    .child("LIVE · TCTL"),
-            )
-            .child(
-                div()
-                    .text_size(px(22.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tctl),
-            );
+            .gap(px(12.0))
+            .child(live::render(
+                palette,
+                self.status.as_ref(),
+                &self.history,
+                self.preview_at
+                    .map(|t| (t, Engine::colour_at(&self.document.edited.curve, t))),
+            ));
 
         div()
             .size_full()
