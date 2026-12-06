@@ -307,15 +307,17 @@ When no client is connected, the daemon does no socket work beyond one `accept` 
 *Area:* `crates/trgbd`. *Depends:* T1.4, T1.5
 - [ ] One thread: `poll()` on a timerfd (poll interval) plus the socket listener and clients. No async runtime.
 - [x] Flags matching the prototype: `-v`, `-n` (dry run), `-c PATH` (config), plus `--replay FILE` (read Tctl samples from a recorded trace instead of sysfs, for T2.6). Logs to stderr (journald picks it up).
-- [ ] Reads the original report at startup and restores it on SIGINT/SIGTERM.
-- [ ] Write errors close the device; rediscovery every 2 s; the log says "controller lost" / "controller back" once each.
+- [x] Reads the original report at startup and restores it on SIGINT/SIGTERM.
+- [x] Write errors close the device; rediscovery every 2 s; the log says "controller lost" / "controller back" once each.
 
-*Dry-run testing verified one thread, offline replay, and SIGTERM socket cleanup. The live handoff verified RGB changes in the physical controller's read-back; soak and restore verification are in progress. Client polling lands with T2.3.*
+*Dry-run testing verified one thread, offline replay and SIGTERM socket cleanup. A 160+ s `-v` soak observed physical RGB changes and exact 185-byte restoration on SIGTERM. Physical unplug/reconnect was not exercised. Client polling lands with T2.3.*
 
-##### T2.2 Reload
+##### T2.2 Reload — in progress
 *Depends:* T2.1
 - [ ] SIGHUP and the `reload` command re-read and validate the config. Invalid → keep the old one, log every problem, reply with them.
-- [ ] Changed poll interval takes effect at the next tick.
+- [x] Changed poll interval takes effect at the next tick.
+
+*Unit and dry-run process tests verified SIGHUP, aggregate error logging, retaining the previous configuration on invalid reload, and rearming the timer only on valid input. The socket reply lands with T2.3.*
 
 ##### T2.3 Socket
 *Area:* `trgbd/src/socket.rs`; message types in `trgb-core/src/protocol.rs` so the GUI shares them. *Depends:* T2.1

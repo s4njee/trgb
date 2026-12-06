@@ -87,3 +87,49 @@ fn dry_run_has_single_thread_and_releases_its_socket_on_term() {
     }
     assert!(!socket.exists());
 }
+
+#[test]
+fn sighup_reports_every_validation_failure_and_then_recovers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let socket = dir.path().join("trgb.sock");
+    let log = dir.path().join("stderr.log");
+    let child = Running(
+        Command::new(env!("CARGO_BIN_EXE_trgbd"))
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .args(["-n", "-c"])
+            .arg(&path)
+            .stderr(fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let start = Instant::now();
+    while !socket.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "socket did not start"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    let pid = Pid::from_raw(child.0.id() as i32);
+    let wait_log = |needle| loop {
+        let text = fs::read_to_string(&log).unwrap();
+        if text.contains(needle) {
+            break text;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(4),
+            "missing {needle}: {text}"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+
+    fs::write(&path, "[response]\npoll_ms = 10\nfall_tau_s = -1.0\n").unwrap();
+    kill(pid, Signal::SIGHUP).unwrap();
+    let errors = wait_log("keeping the previous configuration");
+    assert!(errors.contains("response.poll_ms"));
+    assert!(errors.contains("response.fall_tau_s"));
+    fs::write(&path, "[response]\npoll_ms = 23\n").unwrap();
+    kill(pid, Signal::SIGHUP).unwrap();
+    wait_log("configuration reloaded after error");
+}
