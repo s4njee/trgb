@@ -5,7 +5,7 @@ use gpui::{
     size,
 };
 use gpui::{FocusHandle, InteractiveElement, Keystroke, Role, StatefulInteractiveElement};
-use trgb_core::colour::{MAX_HUE_DEG, heat_to_hue, heat_to_rgb};
+use trgb_core::colour::{MAX_HUE_DEG, PEAK_FULL_C, PEAK_START_C, heat_to_hue, heat_to_rgb};
 use trgb_core::config::{Curve, MAX_POINTS, MAX_TEMP_C, MIN_TEMP_C, Point};
 use trgb_core::engine::Engine;
 
@@ -60,6 +60,7 @@ impl Layout {
 pub struct PlotData {
     pub width: f32,
     pub curve: Curve,
+    pub indigo_at_limit: bool,
     pub thresholds: Option<(f64, f64)>,
     pub marker: Option<(f64, [u8; 3])>,
     pub palette: Palette,
@@ -409,10 +410,20 @@ fn paint(l: Layout, bounds: Bounds<Pixels>, d: &PlotData, window: &mut Window) {
     }
     for degree in DEGREES {
         let (a, b) = l.strip(degree);
-        window.paint_quad(fill(
-            rect(a, l.bottom() + 23.0, b - a, 8.0),
-            led(Engine::colour_at(&d.curve, f64::from(degree))),
-        ));
+        let temp = f64::from(degree);
+        let steps = if d.indigo_at_limit && temp + 0.5 > PEAK_START_C && temp - 0.5 < PEAK_FULL_C {
+            8
+        } else {
+            1
+        };
+        let width = (b - a) / steps as f32;
+        for step in 0..steps {
+            let sample = temp - 0.5 + (f64::from(step) + 0.5) / f64::from(steps);
+            window.paint_quad(fill(
+                rect(a + step as f32 * width, l.bottom() + 23.0, width, 8.0),
+                led(Engine::colour_at(&d.curve, sample, d.indigo_at_limit)),
+            ));
+        }
     }
 
     if let Some((flash, clear)) = d.thresholds {

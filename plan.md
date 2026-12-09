@@ -43,7 +43,7 @@ Turn the motherboard's RGB headers into a CPU temperature gauge, and give it a d
 - A systemd user unit and desktop entry.
 
 ### Out of scope (v1)
-- Other boards or controllers (only the 185-byte protocol on MS-7D78 is verified). Board support goes through a table in `trgb-core` so it can grow later.
+- Boards without a verified layout in `trgb-core`. The MS-7D78 and MS-7D67 are supported via their board-specific 185-byte layouts.
 - Per-LED effects on ARGB strips (Direct mode). v1 sets one colour per zone.
 - Other sensors (GPU, coolant). The config leaves room for a `sensor` key; v1 always uses k10temp Tctl.
 - A tray icon. Possible follow-up; Blackbird's `tray.rs` (ksni) shows how.
@@ -63,6 +63,7 @@ Turn the motherboard's RGB headers into a CPU temperature gauge, and give it a d
   - Live test: an all-core load took the colour from green to red-orange within about 1 s, then it eased back to green. About 4 writes/s while the temperature moved; none while steady. On exit the original report was restored.
 - **Not yet measured:** the daemon's CPU and RSS over time (that run was interrupted). Done in T2.6.
 - **Not yet checked by eye:** whether each write makes the LEDs flicker. Done in T2.6.
+- **MS-7D67 deployment (2026-12-08):** verified static green and red on JRGB1 and both ARGB headers by controller read-back, then verified that stopping the daemon restored the original report. The MS-7D67 layout leaves the other slots untouched.
 
 ---
 
@@ -82,7 +83,9 @@ Turn the motherboard's RGB headers into a CPU temperature gauge, and give it a d
   | Custom | any edit to a preset's points |
 
 - **Smoothing:** an asymmetric exponential moving average on Tctl. Rise τ 0.25 s, fall τ 1.0 s, `α = 1 − e^(−dt/τ)`.
-- **Overheat alarm:** smoothed ≥ `flash_at_c` (95) for `hold_s` (10) → hardware *Flashing* effect in red until smoothed < `clear_below_c` (92).
+- **Near-limit purple (optional):** ease from the ordinary colour at smoothed 94 °C to `#1000FC` at 95 °C. Limit the rate of change in both directions to a full blend over 800 ms.
+- **CPU load boost (optional):** add `usage / 100 × cpu_usage_boost_pct / 100` to the temperature-derived heat and clamp the result to 1. Usage is the aggregate Linux CPU utilization measured across `/proc/stat` snapshots at least 500 ms apart. Zero boost (default) disables sampling, and unavailable usage falls back to temperature alone. The temperature-only curve, manual preview, and live temperature alarm keep their existing behaviour.
+- **Overheat alarm (optional, off by default):** smoothed ≥ `flash_at_c` (95) for `hold_s` (10) → hardware *Flashing* effect in red until smoothed < `clear_below_c` (92). With the alarm off, the Balanced curve displays solid red from 88 °C onward.
 - **Writes:** only when the desired report changes (RGB, effect, or selected headers) or when a controller reconnects.
 
 ### 3.2 Screens (from the mockup)
@@ -167,9 +170,10 @@ points = [[70.0, 0.0], [79.0, 0.5], [88.0, 1.0]]      # [tctl °C, heat 0–1]
 poll_ms = 100        # 20–1000
 rise_tau_s = 0.25    # 0–5
 fall_tau_s = 1.0     # 0–10
+cpu_usage_boost_pct = 0  # 0–100, extra heat percentage at full CPU usage
 
 [alarm]
-enabled = true
+enabled = false
 flash_at_c = 95.0
 hold_s = 10.0
 clear_below_c = 92.0  # must be < flash_at_c

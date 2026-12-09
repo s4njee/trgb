@@ -63,13 +63,15 @@ def record(args):
 
 def compare(args):
     with tempfile.TemporaryDirectory(prefix="trgb-replay-") as directory:
-        # Use the defaults even if the workstation has a personalized config.
-        default_config = Path(directory, "missing.toml")
+        # Match the prototype's legacy flash setting, independent of both the
+        # workstation config and the Rust daemon's solid-red default.
+        parity_config = Path(directory, "parity.toml")
+        parity_config.write_text("[alarm]\nenabled = true\n")
         original = subprocess.check_output(
             [args.prototype, "-n", "--replay", args.trace], text=True,
         ).splitlines()
         replacement = subprocess.check_output(
-            [args.daemon, "-n", "-c", default_config, "--replay", args.trace], text=True,
+            [args.daemon, "-n", "-c", parity_config, "--replay", args.trace], text=True,
         ).splitlines()
     if len(original) != len(replacement) or not original:
         raise RuntimeError("different sample counts or empty trace")

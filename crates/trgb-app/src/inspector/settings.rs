@@ -6,8 +6,8 @@ use gpui::{
 use mkit::scrubbable_number_field::{ScrubbableNumberField, ValueChanged};
 use mkit::switch::{ChangeRequested, Switch};
 use trgb_core::config::{
-    Alarm, Config, MAX_FALL_TAU_S, MAX_POLL_MS, MAX_RISE_TAU_S, MIN_POLL_MS, Response,
-    ValidationProblem,
+    Alarm, Config, MAX_CPU_USAGE_BOOST_PCT, MAX_FALL_TAU_S, MAX_POLL_MS, MAX_RISE_TAU_S,
+    MIN_POLL_MS, Response, ValidationProblem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +15,7 @@ pub enum Number {
     Poll,
     Rise,
     Fall,
+    CpuUsageBoost,
     Flash,
     Hold,
     Clear,
@@ -25,6 +26,7 @@ impl Number {
             Self::Poll => "response.poll_ms",
             Self::Rise => "response.rise_tau_s",
             Self::Fall => "response.fall_tau_s",
+            Self::CpuUsageBoost => "response.cpu_usage_boost_pct",
             Self::Flash => "alarm.flash_at_c",
             Self::Hold => "alarm.hold_s",
             Self::Clear => "alarm.clear_below_c",
@@ -35,6 +37,7 @@ impl Number {
             Self::Poll => "Poll interval",
             Self::Rise => "Rise smoothing",
             Self::Fall => "Fall smoothing",
+            Self::CpuUsageBoost => "CPU load boost",
             Self::Flash => "Flash at",
             Self::Hold => "Held for",
             Self::Clear => "Stop below",
@@ -43,6 +46,7 @@ impl Number {
     fn unit(self) -> &'static str {
         match self {
             Self::Poll => "ms",
+            Self::CpuUsageBoost => "%",
             Self::Flash | Self::Clear => "°C",
             _ => "s",
         }
@@ -52,6 +56,7 @@ impl Number {
             Self::Poll => response.poll_ms as f64,
             Self::Rise => response.rise_tau_s,
             Self::Fall => response.fall_tau_s,
+            Self::CpuUsageBoost => f64::from(response.cpu_usage_boost_pct),
             Self::Flash => alarm.flash_at_c,
             Self::Hold => alarm.hold_s,
             Self::Clear => alarm.clear_below_c,
@@ -62,6 +67,7 @@ impl Number {
             Self::Poll => (Some(MIN_POLL_MS as f64), Some(MAX_POLL_MS as f64), 10.0),
             Self::Rise => (Some(0.0), Some(MAX_RISE_TAU_S), 0.05),
             Self::Fall => (Some(0.0), Some(MAX_FALL_TAU_S), 0.05),
+            Self::CpuUsageBoost => (Some(0.0), Some(f64::from(MAX_CPU_USAGE_BOOST_PCT)), 5.0),
             Self::Flash | Self::Clear => (None, None, 0.5),
             Self::Hold => (Some(0.0), None, 0.5),
         };
@@ -77,11 +83,13 @@ impl Number {
 pub enum Edit {
     Number(Number, f64),
     AlarmEnabled(bool),
+    IndigoAtLimit(bool),
 }
 impl Edit {
     pub fn apply(self, config: &mut Config) {
         match self {
             Edit::AlarmEnabled(on) => config.alarm.enabled = on,
+            Edit::IndigoAtLimit(on) => config.response.indigo_at_limit = on,
             Edit::Number(_, value) if !value.is_finite() => {}
             Edit::Number(Number::Poll, v) => {
                 config.response.poll_ms = (v.round() as u64).clamp(MIN_POLL_MS, MAX_POLL_MS)
@@ -92,6 +100,9 @@ impl Edit {
             Edit::Number(Number::Fall, v) => {
                 config.response.fall_tau_s = v.clamp(0.0, MAX_FALL_TAU_S)
             }
+            Edit::Number(Number::CpuUsageBoost, v) => {
+                config.response.cpu_usage_boost_pct = (v.round() as u8).min(MAX_CPU_USAGE_BOOST_PCT)
+            }
             Edit::Number(Number::Flash, v) => config.alarm.flash_at_c = v,
             Edit::Number(Number::Hold, v) => config.alarm.hold_s = v.max(0.0),
             Edit::Number(Number::Clear, v) => config.alarm.clear_below_c = v,
@@ -100,23 +111,30 @@ impl Edit {
 }
 
 pub struct Settings {
-    response: [Entity<ScrubbableNumberField>; 3],
+    response: [Entity<ScrubbableNumberField>; RESPONSE.len()],
     alarm: [Entity<ScrubbableNumberField>; 3],
     enable: Entity<Switch>,
     enabled: bool,
+    indigo: Entity<Switch>,
+    indigo_enabled: bool,
     errors: Vec<ValidationProblem>,
 }
 
 impl EventEmitter<Edit> for Settings {}
-const RESPONSE: [Number; 3] = [Number::Poll, Number::Rise, Number::Fall];
+const RESPONSE: [Number; 4] = [
+    Number::Poll,
+    Number::Rise,
+    Number::Fall,
+    Number::CpuUsageBoost,
+];
 const ALARM: [Number; 3] = [Number::Flash, Number::Hold, Number::Clear];
 
-fn fields(
-    numbers: [Number; 3],
+fn fields<const N: usize>(
+    numbers: [Number; N],
     config: &Config,
     disabled: bool,
     cx: &mut Context<Settings>,
-) -> [Entity<ScrubbableNumberField>; 3] {
+) -> [Entity<ScrubbableNumberField>; N] {
     numbers.map(|number| {
         let field = cx
             .new(|_| number.field_editor(number.value(&config.response, &config.alarm), disabled));
@@ -135,11 +153,19 @@ impl Settings {
             cx.emit(Edit::AlarmEnabled(event.0))
         })
         .detach();
+        let indigo =
+            cx.new(|_| Switch::controlled("Purple near 95 °C", config.response.indigo_at_limit));
+        cx.subscribe(&indigo, |_, _, event: &ChangeRequested, cx| {
+            cx.emit(Edit::IndigoAtLimit(event.0))
+        })
+        .detach();
         Self {
             response: fields(RESPONSE, config, false, cx),
             alarm: fields(ALARM, config, !config.alarm.enabled, cx),
             enable,
             enabled: config.alarm.enabled,
+            indigo,
+            indigo_enabled: config.response.indigo_at_limit,
             errors: Vec::new(),
         }
     }
@@ -162,6 +188,13 @@ impl Settings {
         if self.errors != problems {
             self.errors = problems.to_vec();
             cx.notify();
+        }
+        if self.indigo_enabled != config.response.indigo_at_limit {
+            self.indigo_enabled = config.response.indigo_at_limit;
+            self.indigo.update(cx, |switch, cx| {
+                switch.set_checked(self.indigo_enabled);
+                cx.notify();
+            });
         }
         for (number, field) in RESPONSE
             .into_iter()
@@ -214,12 +247,20 @@ impl Settings {
 impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
-        let response = panel(p, "RESPONSE").children(
-            RESPONSE
-                .into_iter()
-                .zip(&self.response)
-                .map(|(number, field)| self.row(number, field.clone(), p)),
-        );
+        let response = panel(p, "RESPONSE")
+            .children(
+                RESPONSE
+                    .into_iter()
+                    .zip(&self.response)
+                    .map(|(number, field)| self.row(number, field.clone(), p)),
+            )
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.text_muted)
+                    .child("Load adds warmth to the temperature colour. Set to 0% to turn it off."),
+            )
+            .child(self.indigo.clone());
         let alarm = panel(p, "OVERHEAT ALARM")
             .child(self.enable.clone())
             .children(

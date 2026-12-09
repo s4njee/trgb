@@ -69,6 +69,7 @@ fn dry_run_has_single_thread_and_releases_its_socket_on_term() {
         thread::sleep(Duration::from_millis(10));
     }
     let pid = child.0.id();
+    #[cfg(target_os = "linux")]
     assert_eq!(
         fs::read_dir(format!("/proc/{pid}/task")).unwrap().count(),
         1

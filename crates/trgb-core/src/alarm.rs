@@ -64,9 +64,16 @@ mod tests {
         Duration::from_secs(t)
     }
 
+    fn flashing_enabled() -> Settings {
+        Settings {
+            enabled: true,
+            ..Settings::default()
+        }
+    }
+
     #[test]
     fn flashes_at_the_hold_boundary_and_clears_only_below_the_clear_threshold() {
-        let mut alarm = Alarm::new(&Settings::default());
+        let mut alarm = Alarm::new(&flashing_enabled());
         assert!(!alarm.step(95.0, seconds(6)));
         assert!(!alarm.step(100.0, seconds(16) - Duration::from_nanos(1)));
         assert!(alarm.step(95.0, seconds(16)));
@@ -78,7 +85,7 @@ mod tests {
 
     #[test]
     fn dip_below_flash_threshold_resets_pending_hold() {
-        let mut alarm = Alarm::new(&Settings::default());
+        let mut alarm = Alarm::new(&flashing_enabled());
         assert!(!alarm.step(95.0, seconds(1)));
         assert!(!alarm.step(94.99, seconds(10)));
         assert!(!alarm.step(95.0, seconds(11)));
@@ -88,17 +95,17 @@ mod tests {
 
     #[test]
     fn reload_resets_a_changed_hold_and_disabling_clears_a_triggered_alarm() {
-        let mut alarm = Alarm::new(&Settings::default());
+        let mut alarm = Alarm::new(&flashing_enabled());
         assert!(!alarm.step(95.0, seconds(1)));
         alarm.reconfigure(&Settings {
             hold_s: 5.0,
-            ..Settings::default()
+            ..flashing_enabled()
         });
         assert!(!alarm.step(95.0, seconds(9)));
         assert!(alarm.step(95.0, seconds(14)));
         alarm.reconfigure(&Settings {
             flash_at_c: 100.0,
-            ..Settings::default()
+            ..flashing_enabled()
         });
         assert!(alarm.step(95.0, seconds(15)));
         alarm.reconfigure(&Settings {
@@ -108,7 +115,7 @@ mod tests {
         assert!(!alarm.step(99.0, seconds(16)));
         alarm.reconfigure(&Settings {
             hold_s: 0.0,
-            ..Settings::default()
+            ..flashing_enabled()
         });
         assert!(alarm.step(95.0, seconds(17)));
     }

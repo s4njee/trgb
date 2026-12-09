@@ -16,6 +16,15 @@ pub const MIN_POLL_MS: u64 = 20;
 pub const MAX_POLL_MS: u64 = 1000;
 pub const MAX_RISE_TAU_S: f64 = 5.0;
 pub const MAX_FALL_TAU_S: f64 = 10.0;
+pub const MAX_CPU_USAGE_BOOST_PCT: u8 = 100;
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -86,6 +95,12 @@ pub struct Response {
     pub poll_ms: u64,
     pub rise_tau_s: f64,
     pub fall_tau_s: f64,
+    /// Extra heat (% of the full colour scale) at 100% aggregate CPU usage.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cpu_usage_boost_pct: u8,
+    /// Blend from the curve colour to deep purple between 94 and 95 °C.
+    #[serde(skip_serializing_if = "is_false")]
+    pub indigo_at_limit: bool,
 }
 
 impl Default for Response {
@@ -94,6 +109,8 @@ impl Default for Response {
             poll_ms: 100,
             rise_tau_s: 0.25,
             fall_tau_s: 1.0,
+            cpu_usage_boost_pct: 0,
+            indigo_at_limit: false,
         }
     }
 }
@@ -110,7 +127,7 @@ pub struct Alarm {
 impl Default for Alarm {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             flash_at_c: 95.0,
             hold_s: 10.0,
             clear_below_c: 92.0,
@@ -298,6 +315,12 @@ impl Config {
         if !(0.0..=MAX_FALL_TAU_S).contains(&response.fall_tau_s) {
             report("response.fall_tau_s", "Use a fall time from 0 to 10 s");
         }
+        if response.cpu_usage_boost_pct > MAX_CPU_USAGE_BOOST_PCT {
+            report(
+                "response.cpu_usage_boost_pct",
+                "Use a CPU usage boost from 0 to 100%",
+            );
+        }
 
         let alarm = &self.alarm;
         if !alarm.flash_at_c.is_finite() {
@@ -369,7 +392,7 @@ poll_ms = 100
 rise_tau_s = 0.25
 fall_tau_s = 1.0
 [alarm]
-enabled = true
+enabled = false
 flash_at_c = 95.0
 hold_s = 10.0
 clear_below_c = 92.0
@@ -489,6 +512,8 @@ jrgb2 = false
                 poll_ms: 19,
                 rise_tau_s: 5.01,
                 fall_tau_s: f64::NAN,
+                cpu_usage_boost_pct: 101,
+                indigo_at_limit: false,
             },
             alarm: Alarm {
                 enabled: true,
@@ -522,6 +547,7 @@ jrgb2 = false
                 "response.poll_ms",
                 "response.rise_tau_s",
                 "response.fall_tau_s",
+                "response.cpu_usage_boost_pct",
                 "alarm.hold_s",
                 "alarm.clear_below_c",
                 "headers",
@@ -541,6 +567,8 @@ jrgb2 = false
                 poll_ms: 20,
                 rise_tau_s: 0.0,
                 fall_tau_s: 0.0,
+                cpu_usage_boost_pct: 0,
+                indigo_at_limit: false,
             },
             ..Config::default()
         };
@@ -549,6 +577,8 @@ jrgb2 = false
             poll_ms: 1000,
             rise_tau_s: 5.0,
             fall_tau_s: 10.0,
+            cpu_usage_boost_pct: 100,
+            indigo_at_limit: true,
         };
         config.curve.points = (0..8)
             .map(|i| Point::new(30.0 + f64::from(i) * 10.0, 0.0))

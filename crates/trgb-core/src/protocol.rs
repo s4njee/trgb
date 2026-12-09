@@ -35,6 +35,8 @@ pub enum Event {
 pub struct Status {
     pub tctl: Option<f64>,
     pub smooth: Option<f64>,
+    #[serde(default)]
+    pub cpu_usage_pct: Option<f64>,
     pub rgb: Option<String>,
     pub effect: Option<Effect>,
     pub writes_per_s: f64,

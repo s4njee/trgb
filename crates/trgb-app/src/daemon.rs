@@ -20,11 +20,7 @@ pub enum Update {
 }
 
 pub fn socket_path() -> io::Result<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .map(|dir| dir.join(SOCKET_FILE))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR not set"))
+    Ok(trgb_core::runtime::runtime_dir()?.join(SOCKET_FILE))
 }
 
 pub async fn watch(path: PathBuf, events: Sender<Update>, executor: BackgroundExecutor) {
@@ -126,10 +122,16 @@ async fn receive(feed: &mut BufReader<UnixStream>, line: &mut String) -> io::Res
 }
 
 pub fn start_user_service() -> Result<(), String> {
-    let output = Process::new("systemctl")
-        .args(["--user", "start", "trgbd"])
+    #[cfg(target_os = "linux")]
+    let (service_manager, args) = ("systemctl", ["--user", "start", "trgbd"]);
+    #[cfg(target_os = "macos")]
+    let target = format!("gui/{}/io.trgb.trgbd", unsafe { nix::libc::geteuid() });
+    #[cfg(target_os = "macos")]
+    let (service_manager, args) = ("launchctl", ["kickstart", &target]);
+    let output = Process::new(service_manager)
+        .args(args)
         .output()
-        .map_err(|error| format!("Could not run systemctl: {error}"))?;
+        .map_err(|error| format!("Could not run {service_manager}: {error}"))?;
     if output.status.success() {
         return Ok(());
     }
@@ -183,6 +185,7 @@ mod tests {
                 Event::Status(Status {
                     tctl: Some(73.0),
                     smooth: Some(72.5),
+                    cpu_usage_pct: None,
                     rgb: Some("#4AFF00".into()),
                     effect: None,
                     writes_per_s: 2.0,

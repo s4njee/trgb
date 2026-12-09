@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Read, but never write, the MS-7D78 Mystic Light feature report on Linux."""
+"""Read, but never write, a supported Mystic Light feature report on Linux."""
 
 import fcntl
 from pathlib import Path
 
-HID_ID = "hid_id=0003:00001462:00007d78"
+HID_IDS = {"hid_id=0003:00001462:00007d78", "hid_id=0003:00001462:00007d67"}
 REPORT_ID = 0x52
 REPORT_LEN = 185
 
@@ -18,7 +18,7 @@ def read_report():
             uevent = (entry / "device/uevent").read_text().lower().splitlines()
         except FileNotFoundError:
             continue
-        if HID_ID not in uevent:
+        if not HID_IDS.intersection(uevent):
             continue
 
         report = bytearray(REPORT_LEN)
@@ -28,7 +28,7 @@ def read_report():
         if size != REPORT_LEN or report[0] != REPORT_ID:
             raise ValueError(f"Unexpected feature report length or ID (length {size}, ID {report[0]:#04x})")
         return report
-    raise FileNotFoundError("MSI Mystic Light 1462:7d78 was not found")
+    raise FileNotFoundError("no supported MSI Mystic Light controller was found")
 
 
 if __name__ == "__main__":

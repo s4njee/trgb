@@ -1,14 +1,24 @@
+#[cfg(any(target_os = "linux", test))]
 use std::fs;
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 
 pub fn warn_if_running() {
-    if is_running(Path::new("/proc")) {
+    #[cfg(target_os = "linux")]
+    let running = is_running(Path::new("/proc"));
+    #[cfg(target_os = "macos")]
+    let running = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-ix", "OpenRGB"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if running {
         eprintln!(
             "trgbd: warning: OpenRGB is running; OpenRGB and trgbd can both write to the controller"
         );
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn is_running(proc_root: &Path) -> bool {
     let Ok(entries) = fs::read_dir(proc_root) else {
         return false;

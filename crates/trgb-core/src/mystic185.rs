@@ -37,26 +37,39 @@ pub struct BoardLayout {
     zones: &'static [(usize, Header)],
 }
 
-pub static BOARDS: &[BoardLayout] = &[BoardLayout {
-    product_id: 0x7D78,
-    name: "MSI PRO B650-VC WIFI (MS-7D78)",
-    zones: &[
-        (1, Header::Jrgb1),
-        (31, Header::Jrainbow1),
-        (42, Header::Jrainbow2),
-        (74, Header::Onboard),
-        (84, Header::Onboard),
-        (94, Header::Onboard),
-        (104, Header::Onboard),
-        (114, Header::Onboard),
-        (124, Header::Onboard),
-        (134, Header::Onboard),
-        (144, Header::Onboard),
-        (154, Header::Onboard),
-        (164, Header::Onboard),
-        (174, Header::Jrgb2),
-    ],
-}];
+pub static BOARDS: &[BoardLayout] = &[
+    BoardLayout {
+        product_id: 0x7D78,
+        name: "MSI PRO B650-VC WIFI (MS-7D78)",
+        zones: &[
+            (1, Header::Jrgb1),
+            (31, Header::Jrainbow1),
+            (42, Header::Jrainbow2),
+            (74, Header::Onboard),
+            (84, Header::Onboard),
+            (94, Header::Onboard),
+            (104, Header::Onboard),
+            (114, Header::Onboard),
+            (124, Header::Onboard),
+            (134, Header::Onboard),
+            (144, Header::Onboard),
+            (154, Header::Onboard),
+            (164, Header::Onboard),
+            (174, Header::Jrgb2),
+        ],
+    },
+    BoardLayout {
+        product_id: 0x7D67,
+        name: "MSI PRO X670-P WIFI (MS-7D67)",
+        // This PID's zones in OpenRGB's 185-byte driver. Preserve the
+        // other slots, including JRGB2, until independently verified.
+        zones: &[
+            (1, Header::Jrgb1),
+            (31, Header::Jrainbow1),
+            (42, Header::Jrainbow2),
+        ],
+    },
+];
 
 impl BoardLayout {
     pub fn for_product(product_id: u16) -> Option<&'static Self> {
@@ -97,8 +110,7 @@ impl Mystic185 {
 mod tests {
     use super::*;
 
-    fn fixture() -> Report {
-        let text = include_str!("../tests/fixtures/ms-7d78-report.hex");
+    fn fixture(text: &str) -> Report {
         text.lines()
             .flat_map(|line| line.split_once(": ").unwrap().1.split_whitespace())
             .map(|byte| u8::from_str_radix(byte, 16).unwrap())
@@ -109,7 +121,7 @@ mod tests {
 
     #[test]
     fn captured_report_only_changes_effect_and_colour_bytes() {
-        let mut report = fixture();
+        let mut report = fixture(include_str!("../tests/fixtures/ms-7d78-report.hex"));
         assert_eq!(report[0], REPORT_ID);
         let original = report;
         report[SAVE_OFFSET] = 1;
@@ -138,7 +150,7 @@ mod tests {
             jrgb2: false,
             onboard: false,
         };
-        let mut report = fixture();
+        let mut report = fixture(include_str!("../tests/fixtures/ms-7d78-report.hex"));
         let mut expected = report;
         Mystic185::paint(&mut report, &headers, Effect::Static, [20, 30, 40]);
         expected[42] = 1;
@@ -149,11 +161,29 @@ mod tests {
     }
 
     #[test]
-    fn only_the_verified_board_has_a_layout() {
+    fn only_supported_boards_have_layouts() {
         assert_eq!(
             BoardLayout::for_product(0x7D78).unwrap().name,
             "MSI PRO B650-VC WIFI (MS-7D78)"
         );
         assert!(BoardLayout::for_product(0x7D79).is_none());
+    }
+
+    #[test]
+    fn x670_p_changes_only_its_approved_zones() {
+        let mut report = fixture(include_str!("../tests/fixtures/ms-7d67-report.hex"));
+        let mut expected = report;
+        let layout = BoardLayout::for_product(0x7D67).unwrap();
+        let colour = [0x00, 0xFF, 0x00];
+        layout.paint(&mut report, &Headers::default(), Effect::Static, colour);
+        for offset in [1, 31, 42] {
+            expected[offset] = 1;
+            expected[offset + 1..offset + 4].copy_from_slice(&colour);
+            expected[offset + 5..offset + 8].copy_from_slice(&colour);
+        }
+        expected[SAVE_OFFSET] = 0;
+        assert_eq!(report, expected);
+        assert!(!layout.can_change_byte(74));
+        assert!(!layout.can_change_byte(174));
     }
 }

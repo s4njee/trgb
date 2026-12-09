@@ -1,5 +1,6 @@
 mod cli;
 mod controller;
+mod events;
 mod openrgb;
 mod replay;
 mod socket;
@@ -14,16 +15,15 @@ use std::time::{Duration, Instant};
 
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
-use nix::sys::signal::{SigSet, Signal};
-use nix::sys::signalfd::{SfdFlags, SignalFd};
-use nix::sys::timerfd::{ClockId, Expiration, TimerFd, TimerFlags, TimerSetTimeFlags};
 use trgb_core::config::{Config, ConfigError};
+use trgb_core::cpu_usage::CpuUsage;
 use trgb_core::engine::{Effect, Engine, Output};
 use trgb_core::protocol::{Command, Event, Reply};
 use trgb_core::sensor::TctlSensor;
 
 use crate::cli::Options;
 use crate::controller::{Controller, RETRY};
+use crate::events::{Signals, Timer};
 use crate::socket::{Clients, MAX_CLIENTS, RuntimeSocket};
 use crate::telemetry::Telemetry;
 
@@ -51,6 +51,9 @@ fn main() -> ExitCode {
 }
 
 fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
+    if options.probe {
+        return probe().map_err(Into::into);
+    }
     let config_path = std::path::absolute(match options.config {
         Some(path) => path,
         None => Config::default_path()?,
@@ -80,24 +83,25 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn arm_timer(timer: &TimerFd, poll_ms: u64) -> io::Result<()> {
-    timer.set(
-        Expiration::Interval(Duration::from_millis(poll_ms).into()),
-        TimerSetTimeFlags::empty(),
-    )?;
-    Ok(())
-}
+fn probe() -> io::Result<()> {
+    use trgb_core::device::MysticDevice;
 
-fn signal_fd() -> io::Result<SignalFd> {
-    let mut mask = SigSet::empty();
-    for signal in [Signal::SIGTERM, Signal::SIGINT, Signal::SIGHUP] {
-        mask.add(signal);
+    let controller = MysticDevice::discover();
+    let sensor = TctlSensor::discover().and_then(|sensor| sensor.read_celsius());
+    match &controller {
+        Ok(device) => println!(
+            "RGB controller: {} (185-byte report read successfully)",
+            device.layout().name
+        ),
+        Err(error) => eprintln!("RGB controller: {error}"),
     }
-    mask.thread_block()?;
-    Ok(SignalFd::with_flags(
-        &mask,
-        SfdFlags::SFD_CLOEXEC | SfdFlags::SFD_NONBLOCK,
-    )?)
+    match &sensor {
+        Ok(temp) => println!("CPU package temperature: {temp:.2} °C"),
+        Err(error) => eprintln!("CPU package temperature: {error}"),
+    }
+    controller?;
+    sensor?;
+    Ok(())
 }
 
 fn live(
@@ -107,13 +111,9 @@ fn live(
     verbose: bool,
     dry_run: bool,
 ) -> io::Result<()> {
-    let signals = signal_fd()?;
+    let signals = Signals::new()?;
     let socket = RuntimeSocket::bind()?;
-    let timer = TimerFd::new(
-        ClockId::CLOCK_MONOTONIC,
-        TimerFlags::TFD_NONBLOCK | TimerFlags::TFD_CLOEXEC,
-    )?;
-    arm_timer(&timer, engine.config().response.poll_ms)?;
+    let timer = Timer::new(engine.config().response.poll_ms)?;
     if dry_run {
         eprintln!("trgbd: dry run; no HID writes");
     } else {
@@ -123,6 +123,7 @@ fn live(
     let mut gauge = Gauge {
         engine,
         sensor: Sensor::default(),
+        cpu_usage: None,
         controller: (!dry_run).then(Controller::default),
         verbose,
         config_ok,
@@ -136,12 +137,16 @@ fn live(
     let clock = Instant::now();
     gauge.tick(clock.elapsed());
     loop {
+        #[cfg(target_os = "linux")]
         let hid = gauge.controller.as_ref().and_then(Controller::fd);
         let mut fds: [PollFd<'_>; 4 + MAX_CLIENTS] =
-            std::array::from_fn(|_| PollFd::new(timer.as_fd(), PollFlags::empty()));
-        fds[0] = PollFd::new(signals.as_fd(), PollFlags::POLLIN);
-        fds[1] = PollFd::new(timer.as_fd(), PollFlags::POLLIN);
+            std::array::from_fn(|_| PollFd::new(socket.listener.as_fd(), PollFlags::empty()));
+        fds[0] = PollFd::new(signals.fd(), PollFlags::POLLIN);
+        if let Some(fd) = timer.fd() {
+            fds[1] = PollFd::new(fd, PollFlags::POLLIN);
+        }
         fds[2] = PollFd::new(socket.listener.as_fd(), PollFlags::POLLIN);
+        #[cfg(target_os = "linux")]
         if let Some(hid) = hid {
             fds[3] = PollFd::new(hid, PollFlags::empty());
         }
@@ -157,6 +162,7 @@ fn live(
                 preview_due,
                 gauge.engine.preview_deadline(),
                 retry_due,
+                timer.deadline(),
             ],
         );
         match poll(&mut fds, until) {
@@ -168,24 +174,22 @@ fn live(
             signal_event,
             tick_event,
             socket_event,
-            hid_event,
+            _hid_event,
             client_events @ ..,
         ] = fds.map(|fd| fd.revents().unwrap_or_else(PollFlags::empty));
 
         let mut should_reload = false;
         if signal_event.contains(PollFlags::POLLIN) {
-            while let Some(signal) = signals.read_signal()? {
-                if signal.ssi_signo == Signal::SIGTERM as u32
-                    || signal.ssi_signo == Signal::SIGINT as u32
-                {
-                    return Ok(());
-                }
-                should_reload |= signal.ssi_signo == Signal::SIGHUP as u32;
+            let events = signals.read()?;
+            if events.stop {
+                return Ok(());
             }
+            should_reload = events.reload;
         }
 
         let now = clock.elapsed();
-        if hid_event.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL)
+        #[cfg(target_os = "linux")]
+        if _hid_event.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL)
             && let Some(controller) = &mut gauge.controller
         {
             controller.lost(
@@ -194,11 +198,8 @@ fn live(
             );
         }
 
-        let timer_elapsed = tick_event.contains(PollFlags::POLLIN);
-        if timer_elapsed {
-            timer.wait()?;
-        }
-        let mut reloaded = should_reload && gauge.reload(config_path, &timer).is_ok();
+        let timer_elapsed = timer.elapsed(tick_event, now)?;
+        let mut reloaded = should_reload && gauge.reload(config_path, &timer, now).is_ok();
         for (id, event) in client_events
             .into_iter()
             .enumerate()
@@ -219,7 +220,7 @@ fn live(
                         },
                     ),
                     Ok(Command::Reload) => {
-                        let result = gauge.reload(config_path, &timer);
+                        let result = gauge.reload(config_path, &timer, now);
                         reloaded |= result.is_ok();
                         clients.send(id, &Reply::from_result(result));
                     }
@@ -278,7 +279,7 @@ fn live(
     }
 }
 
-fn wake_timeout(now: Duration, deadlines: [Option<Duration>; 4]) -> PollTimeout {
+fn wake_timeout(now: Duration, deadlines: [Option<Duration>; 5]) -> PollTimeout {
     deadlines
         .into_iter()
         .flatten()
@@ -292,6 +293,7 @@ fn wake_timeout(now: Duration, deadlines: [Option<Duration>; 4]) -> PollTimeout 
 struct Gauge {
     engine: Engine,
     sensor: Sensor,
+    cpu_usage: Option<CpuUsage>,
     controller: Option<Controller>,
     verbose: bool,
     config_ok: bool,
@@ -301,11 +303,13 @@ struct Gauge {
 }
 
 impl Gauge {
-    fn reload(&mut self, path: &Path, timer: &TimerFd) -> Result<(), String> {
+    fn reload(&mut self, path: &Path, timer: &Timer, now: Duration) -> Result<(), String> {
         let result = (|| {
             let config = Config::load(path).map_err(|error| error.to_string())?;
             if config.response.poll_ms != self.engine.config().response.poll_ms {
-                arm_timer(timer, config.response.poll_ms).map_err(|error| error.to_string())?;
+                timer
+                    .arm(config.response.poll_ms, now)
+                    .map_err(|error| error.to_string())?;
             }
             if &config != self.engine.config() {
                 self.engine
@@ -341,7 +345,15 @@ impl Gauge {
             self.telemetry.sample(now, None, false);
             return;
         };
-        let output = self.engine.tick(tctl, now);
+        let usage = if self.engine.config().response.cpu_usage_boost_pct == 0 {
+            self.cpu_usage = None;
+            None
+        } else {
+            self.cpu_usage
+                .get_or_insert_with(CpuUsage::default)
+                .sample(now)
+        };
+        let output = self.engine.tick_with_usage(tctl, usage, now);
         let wrote = self
             .controller
             .as_mut()
@@ -376,7 +388,7 @@ impl Sensor {
         match sample {
             Ok(sample) => {
                 if self.offline {
-                    eprintln!("trgbd: k10temp sensor back");
+                    eprintln!("trgbd: CPU temperature sensor back");
                     self.offline = false;
                 }
                 Some(sample)
@@ -385,7 +397,9 @@ impl Sensor {
                 self.handle = None;
                 self.retry = now + RETRY;
                 if !self.offline {
-                    eprintln!("trgbd: k10temp sensor unavailable: {error}; retrying every 2 s");
+                    eprintln!(
+                        "trgbd: CPU temperature sensor unavailable: {error}; retrying every 2 s"
+                    );
                     self.offline = true;
                 }
                 None
@@ -415,10 +429,11 @@ mod tests {
     fn reload_keeps_old_config_on_error_and_rearms_timer_only_after_validation() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        let timer = TimerFd::new(ClockId::CLOCK_MONOTONIC, TimerFlags::TFD_CLOEXEC).unwrap();
+        let timer = Timer::new(100).unwrap();
         let mut gauge = Gauge {
             engine: Engine::new(Config::default()).unwrap(),
             sensor: Sensor::default(),
+            cpu_usage: None,
             controller: None,
             verbose: false,
             config_ok: true,
@@ -426,28 +441,23 @@ mod tests {
             telemetry: Telemetry::default(),
             last_tick: Duration::ZERO,
         };
-        arm_timer(&timer, 100).unwrap();
-        let period = || match timer.get().unwrap().unwrap() {
-            Expiration::Interval(period) | Expiration::IntervalDelayed(_, period) => period,
-            other => panic!("expected an interval timer, got {other:?}"),
-        };
 
         fs::write(
             &path,
             "[response]\npoll_ms = 23\nrise_tau_s = -1.0\nfall_tau_s = 20.0\n",
         )
         .unwrap();
-        let error = gauge.reload(&path, &timer).unwrap_err();
+        let error = gauge.reload(&path, &timer, Duration::ZERO).unwrap_err();
         assert!(error.contains("response.rise_tau_s"));
         assert!(error.contains("response.fall_tau_s"));
         assert!(!gauge.config_ok);
         assert_eq!(gauge.engine.config().response.poll_ms, 100);
-        assert_eq!(period(), Duration::from_millis(100).into());
+        assert_eq!(timer.period(), Duration::from_millis(100));
 
         fs::write(&path, "[response]\npoll_ms = 23\n").unwrap();
-        gauge.reload(&path, &timer).unwrap();
+        gauge.reload(&path, &timer, Duration::ZERO).unwrap();
         assert!(gauge.config_ok);
         assert_eq!(gauge.engine.config().response.poll_ms, 23);
-        assert_eq!(period(), Duration::from_millis(23).into());
+        assert_eq!(timer.period(), Duration::from_millis(23));
     }
 }

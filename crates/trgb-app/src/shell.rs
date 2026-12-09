@@ -718,8 +718,13 @@ impl Render for Shell {
                 palette,
                 self.status.as_ref(),
                 &self.history,
-                self.preview_at
-                    .map(|t| (t, Engine::colour_at(&self.document.edited.curve, t))),
+                self.preview_at.map(|t| {
+                    let config = &self.document.edited;
+                    (
+                        t,
+                        Engine::colour_at(&config.curve, t, config.response.indigo_at_limit),
+                    )
+                }),
             ))
             .child(self.settings.clone())
             .child(self.headers.clone())
@@ -812,10 +817,12 @@ fn plot_data(
     preview: Option<f64>,
     palette: theme::Palette,
 ) -> PlotData {
-    let marker = preview.map(|t| (t, Engine::colour_at(&config.curve, t)));
+    let indigo_at_limit = config.response.indigo_at_limit;
+    let marker = preview.map(|t| (t, Engine::colour_at(&config.curve, t, indigo_at_limit)));
     PlotData {
         width,
         curve: config.curve.clone(),
+        indigo_at_limit,
         marker,
         palette,
         thresholds: config

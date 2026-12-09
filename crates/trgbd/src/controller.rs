@@ -1,4 +1,5 @@
 use std::io;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
@@ -14,6 +15,8 @@ pub struct Controller {
     connection: Option<Connection>,
     next_discovery: Duration,
     offline_announced: bool,
+    #[cfg(target_os = "macos")]
+    next_health_check: Duration,
 }
 
 struct Connection {
@@ -24,11 +27,15 @@ struct Connection {
 }
 
 impl Controller {
+    #[cfg(target_os = "linux")]
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.connection.as_ref().map(|c| c.device.as_fd())
     }
 
     pub fn name(&self) -> Option<&str> {
+        #[cfg(target_os = "macos")]
+        return self.connection.as_ref().map(|c| c.device.layout().name);
+        #[cfg(target_os = "linux")]
         self.connection
             .as_ref()?
             .device
@@ -42,6 +49,17 @@ impl Controller {
     }
 
     pub fn discover(&mut self, now: Duration) {
+        #[cfg(target_os = "macos")]
+        if now >= self.next_health_check
+            && let Some(connection) = &self.connection
+        {
+            // IOKit has no descriptor to poll for removal. Check the
+            // feature report periodically even if the colour is steady.
+            self.next_health_check = now + RETRY;
+            if let Err(error) = connection.device.get_report() {
+                self.lost(now, &error);
+            }
+        }
         if self.connection.is_some() || now < self.next_discovery {
             return;
         }
@@ -55,11 +73,17 @@ impl Controller {
                 } else {
                     "controller ready"
                 };
+                #[cfg(target_os = "linux")]
                 eprintln!(
                     "trgbd: {status}: {} · {}",
                     device.layout().name,
                     device.node().display()
                 );
+                #[cfg(target_os = "macos")]
+                {
+                    eprintln!("trgbd: {status}: {}", device.layout().name);
+                    self.next_health_check = now + RETRY;
+                }
                 self.offline_announced = false;
                 let mut last_sent = *device.original_report();
                 last_sent[SAVE_OFFSET] = 0;

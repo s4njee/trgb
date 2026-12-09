@@ -105,6 +105,7 @@ mod tests {
         let mut status = Status {
             tctl: None,
             smooth: None,
+            cpu_usage_pct: None,
             rgb: None,
             effect: None,
             writes_per_s: 0.0,

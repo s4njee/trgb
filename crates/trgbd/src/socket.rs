@@ -1,6 +1,5 @@
 //! Own the daemon's private Unix socket and the lock guarding its lifetime.
 
-use std::env;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
@@ -24,15 +23,7 @@ pub struct RuntimeSocket {
 
 impl RuntimeSocket {
     pub fn bind() -> io::Result<Self> {
-        let dir = env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "XDG_RUNTIME_DIR must name an absolute directory",
-                )
-            })?;
+        let dir = trgb_core::runtime::runtime_dir()?;
         Self::bind_in(&dir)
     }
 

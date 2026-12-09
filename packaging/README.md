@@ -1,6 +1,6 @@
 # Controller access
 
-trgbd uses the MSI Mystic Light USB controller `1462:7d78` through Linux hidraw.
+trgbd uses MSI Mystic Light USB controllers `1462:7d78` and `1462:7d67` through Linux hidraw.
 An OpenRGB rule that gives the active desktop user access to that device is
 sufficient. Do not run OpenRGB and trgbd at the same time.
 

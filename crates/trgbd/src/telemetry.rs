@@ -78,6 +78,7 @@ impl Telemetry {
         Event::Status(Status {
             tctl: self.output.map(|out| out.tctl_c),
             smooth: self.output.map(|out| out.smoothed_c),
+            cpu_usage_pct: self.output.and_then(|out| out.cpu_usage_pct),
             rgb: self.output.map(|out| {
                 let [r, g, b] = out.rgb;
                 format!("#{r:02X}{g:02X}{b:02X}")
@@ -102,6 +103,7 @@ mod tests {
         let mut output = Output {
             tctl_c: 70.0,
             smoothed_c: 70.0,
+            cpu_usage_pct: Some(42.0),
             rgb: [0, 255, 0],
             effect: Effect::Static,
             changed: true,
@@ -117,7 +119,7 @@ mod tests {
             matches!(telemetry.history(now), Event::History { tctl } if tctl.len() == 60 && tctl[0] == 1.0 && tctl[59] == 60.0)
         );
         assert!(
-            matches!(telemetry.status(now, Some("hidraw3"), true, 1), Event::Status(s) if s.writes_per_s == 1.0 && s.device.as_deref() == Some("hidraw3") && s.config_revision == 1)
+            matches!(telemetry.status(now, Some("hidraw3"), true, 1), Event::Status(s) if s.writes_per_s == 1.0 && s.device.as_deref() == Some("hidraw3") && s.config_revision == 1 && s.cpu_usage_pct == Some(42.0))
         );
         assert!(
             matches!(telemetry.status(now + WRITE_WINDOW, None, true, 1), Event::Status(s) if s.writes_per_s == 0.0)

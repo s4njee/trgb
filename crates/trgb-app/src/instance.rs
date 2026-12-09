@@ -1,6 +1,5 @@
 //! Forward a later launch to the existing editor without touching the daemon socket.
 
-use std::env;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -21,10 +20,7 @@ pub struct Primary {
 }
 
 pub fn claim() -> io::Result<Launch> {
-    let dir = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR not set"))?;
+    let dir = trgb_core::runtime::runtime_dir()?;
     claim_in(&dir)
 }
 

@@ -119,6 +119,14 @@ pub fn render(
             line
         });
     }
+    if let Some(usage) = status.and_then(|s| s.cpu_usage_pct) {
+        info = info.child(
+            div()
+                .text_size(px(11.0))
+                .text_color(p.text_muted)
+                .child(format!("CPU usage {usage:.0}%")),
+        );
+    }
     let samples = if status.is_some() {
         history.iter().copied().collect::<Vec<_>>()
     } else {
