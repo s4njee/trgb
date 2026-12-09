@@ -5,6 +5,8 @@ resolver = "3"
 [workspace.package]
 edition = "2024"
 rust-version = "1.98.0"
+license = "MIT"
+repository = "https://github.com/s4njee/trgb"
 
 [workspace.dependencies]
 async-channel = "2"

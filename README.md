@@ -6,6 +6,7 @@
 
 **Turn your motherboard's RGB into a live CPU thermal gauge.**
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.98-orange?logo=rust&logoColor=white)](rust-toolchain.toml)
 [![Edition](https://img.shields.io/badge/edition-2024-orange)](Cargo.toml)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-informational?logo=linux&logoColor=white)](#install)
@@ -258,3 +259,7 @@ The desktop app bundles the IBM Plex Sans and Mono typefaces under the SIL Open 
 License; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Thanks to the
 [OpenRGB](https://openrgb.org) project, whose udev rule `trgb` can reuse for unprivileged
 controller access.
+
+## License
+
+Released under the [MIT License](LICENSE).
